@@ -58,7 +58,7 @@
   function all(root){if(root.nodeType!==1)return;if(/^H[123]$/.test(root.tagName))split(root);if(root.querySelectorAll){var l=root.querySelectorAll('h1,h2,h3');for(var i=0;i<l.length;i++)split(l[i])}}
   new MutationObserver(function(ms){for(var i=0;i<ms.length;i++){var m=ms[i];if(/^H[123]$/.test(m.target.tagName||''))split(m.target);for(var j=0;j<m.addedNodes.length;j++)all(m.addedNodes[j])}}).observe(document.documentElement,{childList:true,subtree:true});})();</script>
   <link rel="stylesheet" href="/hover-card.css?v=1" media="(hover: hover) and (pointer: fine)">
-  <script src="/vendor/supabase/supabase.js"></script>
+  <script src="/vendor/supabase/supabase.js" defer></script>
   <link rel="stylesheet" href="/vendor/fa/css/all.min.css">
   <link rel="preconnect" href="https://www.youtube-nocookie.com">
   <link rel="preconnect" href="https://i.ytimg.com" crossorigin>
@@ -2067,7 +2067,7 @@
       const t = performance.now();
       let hold = false;
       if (typeof homeFeaturedAllowed === 'function' && homeFeaturedAllowed()) { ensureFeatured(); if (FEAT.state === 'loading') hold = true; }
-      if (CAT.state === 'idle') loadExtraCatalog();
+      if (CAT.state === 'idle' && window.__painted) loadExtraCatalog();   // before the first draw it waits (see the end of the page script)
       if ((CAT.state === 'idle' || CAT.state === 'loading' || FRESH.state === 'loading') && t < 900) hold = true;   // the big catalogue and today's refresh file both change what the page shows
       clearTimeout(window.__bootT);
       if (hold) window.__bootT = setTimeout(() => { if (document.getElementById('bootSkel')) refreshViewsBg(); }, Math.max(60, 920 - t));
@@ -8605,7 +8605,8 @@ window.DYNAMIC_ACTORS = window.DYNAMIC_ACTORS || {};
     }
 
     // Initialize
-    initSupabase();
+    // the sign-in library is deferred (it no longer blocks the first draw): deferred scripts have run by DOMContentLoaded
+    if (window.supabase) initSupabase(); else document.addEventListener('DOMContentLoaded', initSupabase, { once: true });
     handleAuthCallbackErrors();
     updateNetworkStatus();
     autoDetectDeviceMode();
@@ -8614,7 +8615,8 @@ window.DYNAMIC_ACTORS = window.DYNAMIC_ACTORS || {};
     syncUserDataFromSupabaseCloud();
     refreshViews();
     try { openFilmFromHash(); } catch (e) {}
-    (window.requestIdleCallback || (f => setTimeout(f, 800)))(loadExtraCatalog, { timeout: 2500 });
+    // the big catalogue (9 MB to read) starts only after the first screen has been drawn, so it cannot hold the first draw back
+    requestAnimationFrame(() => setTimeout(() => { window.__painted = true; (window.requestIdleCallback || (f => setTimeout(f, 300)))(loadExtraCatalog, { timeout: 2500 }); }, 0));
   </script>
   <script src="games.js?v=8" defer></script>
   <script src="hover-card.js?v=3" defer></script>

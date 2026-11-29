@@ -791,3 +791,6 @@ Fixes:
 
 ## v177 - Telugu films and Bengali series
 - Telugu: 131 films added (te 888; TMDB has few more with a director and 3 cast), 3,446 titles added to the search index (101,618). New scripts/add_series_lang.mjs (any Indian/Urdu language, series only): 220 Bengali series added (317 in all). catalog_extra.json 10,026 titles, CAT.v 9, sw cache v177.
+
+## v178 - Start-up speed
+- supabase.js is now deferred (no longer blocks the first draw; initSupabase runs on DOMContentLoaded). The 9 MB extra catalogue now starts only after the first draw (window.__painted). CSP allows Cloudflare Web Analytics (script-src static.cloudflareinsights.com, connect-src cloudflareinsights.com) so real-user load times show in the Cloudflare dashboard (Web Analytics). sw cache v178.
