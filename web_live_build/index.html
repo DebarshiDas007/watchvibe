@@ -8637,7 +8637,7 @@ window.DYNAMIC_ACTORS = window.DYNAMIC_ACTORS || {};
     // the big catalogue (9 MB to read) starts only after the first screen has been drawn, so it cannot hold the first draw back
     requestAnimationFrame(() => setTimeout(() => { window.__painted = true; (window.requestIdleCallback || (f => setTimeout(f, 300)))(loadExtraCatalog, { timeout: 2500 }); }, 0));
   </script>
-  <script src="games.js?v=10" defer></script>
+  <script src="games.js?v=11" defer></script>
   <script src="hover-card.js?v=3" defer></script>
 </body>
 </html>

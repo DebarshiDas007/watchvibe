@@ -15,7 +15,7 @@ const GN = {
   code: null, ch: null, me: null, keys: null, st: null, sec: null, mine: {}, members: [], feed: [], strokes: [], strokesKey: '', out: [],
   tick: 0, flushT: 0, beatT: 0, tool: { c: '#111111', w: 7, erase: false }, cur: null, rcur: null, canvas: null, ctx: null, wrap: null,
   joinCode: '', pub: {}, aes: {}, valid: {}, vq: {}, lastN: {}, seq: 0, goneSince: {}, awaySince: {}, syncTok: 0, sendQ: Promise.resolve(),
-  myFib: null, lastChat: 0, askT: [], stageKey: '', lost: {}, pend: {}
+  myFib: null, lastChat: 0, askT: [], stageKey: '', lost: {}, pend: {}, dq: { next: 1 }, dqOut: 0, dheld: [], snapHeld: null
 };
 const GN_ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const GN_COLORS = ['#111111', '#ffffff', '#9ca3af', '#ef4444', '#f97316', '#facc15', '#22c55e', '#06b6d4', '#3b82f6', '#a855f7', '#ec4899', '#92400e'];
@@ -213,10 +213,25 @@ function gnHandle(p, from) {
       st.deadline = st.leftMs != null ? Date.now() + Math.min(600000, Math.max(0, Number(st.leftMs) || 0)) : null; delete st.leftMs;
       GN.st = st; gnAfterState(); break;
     }
-    case 'strokes': if (fromHost && p.to === me && Array.isArray(p.s)) { GN.strokes = p.s; GN.strokesKey = p.key; gnRedraw(); } break;
-    case 'draw': {
+    case 'strokes': {   // a copy of the whole picture so far, from the host or the drawer (to a player who just arrived, or to anyone who fell behind)
       const d = GN.st && GN.st.phase === 'play' && GN.st.game === 'draw' ? GN.st.d : null;
-      if (from !== me && d && d.drawer === from && d.phase === 'draw' && Array.isArray(p.ops)) gnApplyOps(p.ops);
+      if (from === me || !Array.isArray(p.s) || typeof p.key !== 'string' || (p.to && p.to !== me)) break;
+      if (!(fromHost || (d && d.drawer === from))) break;
+      if (p.key !== GN.strokesKey) { if (p.to === me) GN.snapHeld = { p, t: Date.now() }; break; }
+      gnAdoptStrokes(p); break;
+    }
+    case 'sreq': {      // "I missed part of the drawing": the drawer answers the host, the host answers everyone else
+      const st = GN.st, d = st && st.phase === 'play' && st.game === 'draw' ? st.d : null;
+      if (from === me || !d || typeof p.key !== 'string' || p.key !== GN.strokesKey) break;
+      if ((from === host ? d.drawer : host) !== me) break;
+      if (Date.now() - (GN.snapAt || 0) < 1200) break; GN.snapAt = Date.now();
+      const drawing = d.drawer === me; if (drawing) gnFlush(true);
+      gnSend({ t: 'strokes', key: GN.strokesKey, qn: drawing ? GN.dqOut + 1 : GN.dq.next, s: GN.strokes.map(s => ({ c: s.c, w: s.w, p: s.p, done: !!s.done })) });
+      break;
+    }
+    case 'draw': {
+      if (from === me || !Array.isArray(p.ops) || typeof p.key !== 'string' || p.key.length > 24) break;
+      gnDrawIn({ from, key: p.key, q: Math.max(0, Number(p.q) || 0), ops: p.ops, hb: !!p.hb, t: Date.now() });
       break;
     }
     case 'chat': {
@@ -258,7 +273,7 @@ function gnBeat() { if (gnIsHost() && GN.st) gnSend({ t: 'st', st: gnPack(GN.st)
 function gnLobbyState() { return { v: 1, phase: 'lobby', game: 'draw', host: gnMeId(), joined: [gnMeId()], names: {}, settings: { rounds: 3, drawSec: 80, pool: 'mix', fibRounds: 4, impRounds: 3, impLaps: 2 }, scores: {}, total: {} }; }
 function gnWelcome(u) {
   gnSend({ t: 'st', st: gnPack(GN.st), to: u });
-  if (GN.strokes.length) gnSend({ t: 'strokes', to: u, key: GN.strokesKey, s: GN.strokes });
+  if (GN.strokes.length) { const drawing = GN.st && GN.st.d && GN.st.d.drawer === gnMeId(); if (drawing) gnFlush(true); gnSend({ t: 'strokes', to: u, key: GN.strokesKey, qn: drawing ? GN.dqOut + 1 : GN.dq.next, s: GN.strokes.map(s => ({ c: s.c, w: s.w, p: s.p, done: !!s.done })) }); }
   gnResendSecrets(u);
 }
 // what a player needs to know privately right now (sent again when they come back after a reload)
@@ -329,12 +344,12 @@ async function gnJoin(code, create) {
   try { await gnInitKeys(); } catch (e) { showToast("This browser can't join game rooms. Try an up-to-date Chrome or Safari."); return; }
   if (GN.ch) gnLeave(true);
   const me = GN.me; me.name = gnSavedName(); me.ts = 0;
-  Object.assign(GN, { code, members: [], feed: [], strokes: [], strokesKey: '', out: [], sec: null, mine: {}, myFib: null, lastN: {}, vq: {}, goneSince: {}, awaySince: {}, lost: {}, pend: {}, stageKey: '' });
+  Object.assign(GN, { code, members: [], feed: [], strokes: [], strokesKey: '', out: [], sec: null, mine: {}, myFib: null, lastN: {}, vq: {}, goneSince: {}, awaySince: {}, lost: {}, pend: {}, dq: { next: 1 }, dqOut: 0, dheld: [], snapHeld: null, stageKey: '' });
   GN.st = create ? gnLobbyState() : null;
   history.replaceState(null, '', '?game=' + code);
   gnConnect(code, create);
   clearInterval(GN.tick); GN.tick = setInterval(gnTick, 250);
-  clearInterval(GN.flushT); GN.flushT = setInterval(gnFlush, 150);
+  clearInterval(GN.flushT); GN.flushT = setInterval(gnFlush, 50);
   clearInterval(GN.beatT); GN.beatT = setInterval(gnBeat, 3000);
   gnRender(true);
 }
@@ -439,7 +454,7 @@ function gnAfterState() {
   if (GN.lastMark && mark !== GN.lastMark) { if (st.phase === 'end') gnSound('end'); else if (st.phase === 'play' && ((st.d && st.d.phase === 'choose') || (st.f && st.f.phase === 'write') || (st.i && st.i.phase === 'clue' && !st.i.clues.length))) gnSound('turn'); }
   GN.lastMark = mark;
   const key = st.phase === 'play' && st.game === 'draw' && st.d ? gdKey(st) : '';
-  if (key !== GN.strokesKey) { GN.strokes = []; GN.rcur = null; GN.cur = null; GN.strokesKey = key; gnRedraw(); }
+  if (key !== GN.strokesKey) { GN.strokes = []; GN.rcur = null; GN.cur = null; GN.strokesKey = key; GN.dq = { next: 1 }; GN.dqOut = 0; GN.out = []; gnRedraw(); gnDrainHeld(); }
   gnRenderPlayers(); gnRenderTop(); gnRenderStage(); gnRenderChatInput();
 }
 function gnSys(text, ok) { gnFeedAdd({ k: ok ? 'ok' : 'sys', text }); }
@@ -720,7 +735,50 @@ function gnBrushAt(e) {
   el.style.background = GN.tool.erase ? 'transparent' : GN.tool.c; el.style.boxShadow = GN.tool.erase ? '0 0 0 1.5px #111' : '0 0 0 1.5px rgba(0,0,0,.35)';
   el.classList.remove('hidden');
 }
-function gnFlush() { if (!GN.out.length || !GN.ch) return; const ops = GN.out; GN.out = []; gnSend({ t: 'draw', ops }); }
+// Drawing travels as numbered batches (q = 1, 2, 3 ... for this turn). A player who sees a gap, or whose screen was not on this turn yet, asks for a full copy
+// of the picture instead of silently missing lines. The drawer also repeats its latest number every 2.5 s so a lost last batch is noticed too.
+// With more players the batches go out a little less often (every player has to receive and check each one).
+function gnFlush(force) {
+  if (!GN.ch) return;
+  if (!gnCanDraw()) { GN.out = []; return; }
+  const now = Date.now(), n = GN.members.length, gap = n <= 4 ? 100 : n <= 8 ? 170 : 260;
+  if (GN.out.length) {
+    if (!force && now - (GN.lastDrawSend || 0) < gap) return;
+    const ops = GN.out; GN.out = []; GN.lastDrawSend = now;
+    gnSend({ t: 'draw', key: GN.strokesKey, q: ++GN.dqOut, ops });
+  } else if (GN.dqOut && now - (GN.lastDrawSend || 0) > 2500) { GN.lastDrawSend = now; gnSend({ t: 'draw', key: GN.strokesKey, q: GN.dqOut, ops: [], hb: 1 }); }
+}
+function gnDrawIn(b) {
+  const st = GN.st, d = st && st.phase === 'play' && st.game === 'draw' ? st.d : null, now = Date.now();
+  if (!d || b.key !== GN.strokesKey) {      // the screen for this turn has not reached us yet: keep the batch and use it the moment it does
+    GN.dheld = GN.dheld.filter(x => now - x.t < 20000).slice(-80); GN.dheld.push(b);
+    if (!GN.heldT) GN.heldT = setTimeout(() => { GN.heldT = 0; if (GN.ch && !gnIsHost() && GN.dheld.some(x => Date.now() - x.t < 20000 && x.key !== GN.strokesKey)) gnSend({ t: 'req' }); }, 1500);   // still behind after 1.5 s: ask the host for the game again
+    return;
+  }
+  if (d.drawer !== b.from) return;
+  const dq = GN.dq;
+  if (b.hb) { if (b.q >= dq.next) gnAskStrokes(); return; }
+  if (b.q < dq.next) return;                // already have it
+  if (b.q > dq.next) { gnAskStrokes(); return; }   // an earlier batch got lost
+  dq.next++; gnApplyOps(b.ops);
+}
+function gnAskStrokes() { const now = Date.now(); if (now - (GN.askS || 0) < 1500) return; GN.askS = now; gnSend({ t: 'sreq', key: GN.strokesKey }); }
+function gnCleanStrokes(arr) {
+  const okPt = p => Array.isArray(p) && p.length === 2 && p.every(v => typeof v === 'number' && v >= 0 && v <= 1);
+  return arr.slice(-400).map(s => s && Array.isArray(s.p) ? { c: gnSafeColor(s.c), w: Math.min(GN_MAX_W / 800, Number(s.w) || 0.008), p: s.p.slice(0, 6000).filter(okPt), done: !!s.done } : null).filter(s => s && s.p.length);
+}
+function gnAdoptStrokes(p) {
+  const d = GN.st && GN.st.d; if (d && d.drawer === gnMeId()) return;      // the drawer's own picture is the original
+  const next = GN.dq.next, qn = Math.max(1, Number(p.qn) || 1), asked = Date.now() - (GN.askS || 0) < 4000;
+  if (!p.to && !(qn > next || (asked && qn >= next))) return;                 // a copy meant for everyone: only those who are behind use it
+  GN.strokes = gnCleanStrokes(p.s); const last = GN.strokes[GN.strokes.length - 1]; GN.rcur = last && !last.done ? last : null; GN.dq.next = qn; gnRedraw();
+}
+function gnDrainHeld() {
+  const now = Date.now(), fresh = GN.dheld.filter(x => now - x.t < 20000);
+  GN.dheld = fresh.filter(x => x.key !== GN.strokesKey);
+  if (GN.snapHeld && now - GN.snapHeld.t < 20000 && GN.snapHeld.p.key === GN.strokesKey) { const p = GN.snapHeld.p; GN.snapHeld = null; gnAdoptStrokes(p); }
+  fresh.filter(x => x.key === GN.strokesKey).sort((a, b) => a.q - b.q).forEach(gnDrawIn);
+}
 function gnApplyOps(ops) {
   ops.slice(0, 400).forEach(o => {
     if (!o) return;

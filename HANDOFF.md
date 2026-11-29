@@ -803,3 +803,6 @@ Switching to another browser tab dropped people from the room: browsers slow tim
 
 ## v181 - Big game lobbies stay in step
 With many players, messages from a player whose presence had not reached us yet were dropped and only repaired by a retry seconds later, so screens ran at different speeds. games.js now holds such messages for up to 15 s and uses them (after the signature check) as soon as the sender is known; the host's 3-second repeat copy of an unchanged game only re-syncs the clock instead of rebuilding every screen; the lobby is rebuilt only when the player count, host or game changes. games.js?v=10, cache v181.
+
+## v182 - Draw the Movie: every player sees the same drawing
+Drawing now travels as numbered batches per turn (key + q). A batch that arrives before the player's screen has switched to that turn is held and used (it used to be dropped, so lines went missing). A player who sees a gap asks for a full copy of the picture (sreq -> strokes, answered by the host, or by the drawer when the host asks); the drawer repeats its latest number every 2.5 s so a lost last batch is noticed. Leftover strokes of the previous turn are cleared. Batches go out every 100/170/260 ms for up to 4 / 8 / more players. games.js?v=11, cache v182.
