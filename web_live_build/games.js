@@ -27,7 +27,7 @@ const GN_ID_RE = /^[a-z2-7]{10}$/;
 const GN_GAMES = {
   draw: { name: 'Draw the Movie', min: 2, icon: 'fa-paintbrush', desc: 'One player draws a film. Everyone else races to type its name. Faster guesses score more.' },
   fib: { name: 'Movie Fibber', min: 3, icon: 'fa-masks-theater', desc: 'Everyone writes a fake plot for a real film. Spot the real plot and fool your friends with yours.' },
-  imp: { name: "Who's the Impostor?", min: 3, icon: 'fa-user-secret', desc: 'Everyone gets the same film except one player, who gets a similar one. Give one-word clues, then vote out the impostor.' }
+  imp: { name: "Who's the Impostor?", min: 3, icon: 'fa-user-secret', desc: 'Everyone gets the same film except one secret impostor, who gets a similar one. Write a clue, talk it over, then vote. Vote out the impostor to win, like Among Us.' }
 };
 
 // ---------- small helpers
@@ -261,6 +261,7 @@ function gnHandle(p, from) {
       if (p.g) { if (!fromHost) break; const d = GN.st && GN.st.d; const ok = d && (d.drawer === me || (d.guessed && d.guessed[me] != null)); if (!ok) break; gnFeedAdd({ k: 'gchat', u: p.u, text }); break; }
       if (p.relay) { if (!fromHost) break; gnFeedAdd({ k: 'chat', u: p.u, text }); break; }
       if (GN.st && GN.st.phase === 'play' && GN.st.game === 'draw') break;   // during drawing, chat goes through the host
+      if (gnImpMuted(from)) break;
       gnFeedAdd({ k: 'chat', u: from, text }); break;
     }
     case 'sys': if (fromHost) gnFeedAdd({ k: p.ok ? 'ok' : 'sys', text: String(p.text || '').slice(0, 140) }); break;
@@ -278,13 +279,24 @@ function gnCleanState(st) {
   st.joined = (Array.isArray(st.joined) ? st.joined : []).filter(u => GN_ID_RE.test(u)).slice(0, GN_MAX);
   const num = (o, keys) => keys.forEach(k => { if (o && k in o) o[k] = Number(o[k]) || 0; });
   const numMap = o => { const out = {}; Object.entries(o || {}).forEach(([u, v]) => { if (GN_ID_RE.test(u)) out[u] = Number(v) || 0; }); return out; };
-  st.settings = st.settings || {}; num(st.settings, ['rounds', 'drawSec', 'fibRounds', 'impRounds', 'impLaps']);
+  st.settings = st.settings || {}; num(st.settings, ['rounds', 'drawSec', 'fibRounds', 'impRounds', 'impLaps', 'impClueSec', 'impTalkSec']);
   if (!['mix', 'hw', 'in'].includes(st.settings.pool)) st.settings.pool = 'mix';
   st.scores = numMap(st.scores); st.total = numMap(st.total);
   const names = {}; Object.entries(st.names || {}).forEach(([u, n]) => { if (GN_ID_RE.test(u)) names[u] = gnCleanName(n); }); st.names = names;
   if (st.d) { num(st.d, ['round', 'turn']); st.d.gain = numMap(st.d.gain); st.d.guessed = numMap(st.d.guessed); st.d.order = (st.d.order || []).filter(u => GN_ID_RE.test(u)); }
   if (st.f) { num(st.f, ['round']); st.f.gain = numMap(st.f.gain); const v = {}; Object.entries(st.f.votes || {}).forEach(([u, k]) => { if (GN_ID_RE.test(u)) v[u] = Number(k) | 0; }); st.f.votes = v; }
-  if (st.i) { num(st.i, ['round', 'turn', 'lap', 'tries']); st.i.gain = numMap(st.i.gain); st.i.order = (st.i.order || []).filter(u => GN_ID_RE.test(u)); }
+  if (st.i) {
+    const i = st.i, ids = a => (Array.isArray(a) ? a : []).filter(u => typeof u === 'string' && GN_ID_RE.test(u)).slice(0, GN_MAX);
+    const flags = o => { const f = {}; Object.keys(o && typeof o === 'object' ? o : {}).forEach(u => { if (GN_ID_RE.test(u)) f[u] = 1; }); return f; };
+    num(i, ['round', 'cycle', 'tries', 'skips']); i.gain = numMap(i.gain); i.tally = numMap(i.tally);
+    i.alive = ids(i.alive); i.out = ids(i.out); i.voters = ids(i.voters); i.players = ids(i.players);
+    i.submitted = flags(i.submitted); i.ready = flags(i.ready);
+    const v = {}; Object.entries(i.votes && typeof i.votes === 'object' ? i.votes : {}).forEach(([u, t]) => { if (GN_ID_RE.test(u) && (t === 'skip' || (typeof t === 'string' && GN_ID_RE.test(t)))) v[u] = t; }); i.votes = v;
+    i.clues = (Array.isArray(i.clues) ? i.clues : []).filter(c => c && typeof c.u === 'string' && GN_ID_RE.test(c.u)).slice(0, 120).map(c => ({ u: c.u, text: String(c.text || '').slice(0, 40), c: Number(c.c) || 1, miss: !!c.miss }));
+    i.ejected = i.ejected && typeof i.ejected.u === 'string' && GN_ID_RE.test(i.ejected.u) ? { u: i.ejected.u, imp: !!i.ejected.imp } : null;
+    if (typeof i.imp !== 'string' || !GN_ID_RE.test(i.imp)) i.imp = null;
+    if (!['clue', 'discuss', 'vote', 'result', 'guess', 'reveal'].includes(i.phase)) i.phase = 'clue';
+  }
   return true;
 }
 
@@ -292,7 +304,7 @@ function gnCleanState(st) {
 function gnPack(st) { const o = JSON.parse(JSON.stringify(st)); o.leftMs = st.deadline ? Math.max(0, st.deadline - Date.now()) : null; delete o.deadline; return o; }
 function gnUpdate(fn) { const st = GN.st; if (!st) return; fn(st); st.v = (st.v || 0) + 1; gnSend({ t: 'st', st: gnPack(st) }); gnAfterState(); }
 function gnBeat() { if (gnIsHost() && GN.st) gnSend({ t: 'st', st: gnPack(GN.st), hb: 1 }); }
-function gnLobbyState() { return { v: 1, phase: 'lobby', game: 'draw', host: gnMeId(), joined: [gnMeId()], names: {}, settings: { rounds: 3, drawSec: 80, pool: 'mix', fibRounds: 4, impRounds: 3, impLaps: 2 }, scores: {}, total: {} }; }
+function gnLobbyState() { return { v: 1, phase: 'lobby', game: 'draw', host: gnMeId(), joined: [gnMeId()], names: {}, settings: { rounds: 3, drawSec: 80, pool: 'mix', fibRounds: 4, impRounds: 2, impClueSec: 45, impTalkSec: 60 }, scores: {}, total: {} }; }
 function gnWelcome(u) {
   gnSend({ t: 'st', st: gnPack(GN.st), to: u });
   if (GN.strokes.length) { const drawing = GN.st && GN.st.d && GN.st.d.drawer === gnMeId(); if (drawing) gnFlush(true); gnSend({ t: 'strokes', to: u, key: GN.strokesKey, qn: drawing ? GN.dqOut + 1 : GN.dq.next, s: GN.strokes.map(s => ({ c: s.c, w: s.w, p: s.p, done: !!s.done })) }); }
@@ -472,8 +484,8 @@ document.addEventListener('visibilitychange', () => {
 
 function gnAfterState() {
   const st = GN.st; if (!st) return;
-  const mark = st.phase + ':' + st.game + ':' + (st.d ? gdKey(st) + st.d.phase : '') + (st.f ? st.f.round + st.f.phase : '') + (st.i ? st.i.round + st.i.phase : '');
-  if (GN.lastMark && mark !== GN.lastMark) { if (st.phase === 'end') gnSound('end'); else if (st.phase === 'play' && ((st.d && st.d.phase === 'choose') || (st.f && st.f.phase === 'write') || (st.i && st.i.phase === 'clue' && !st.i.clues.length))) gnSound('turn'); }
+  const mark = st.phase + ':' + st.game + ':' + (st.d ? gdKey(st) + st.d.phase : '') + (st.f ? st.f.round + st.f.phase : '') + (st.i ? st.i.round + ':' + (st.i.cycle || 1) + st.i.phase : '');
+  if (GN.lastMark && mark !== GN.lastMark) { if (st.phase === 'end') gnSound('end'); else if (st.phase === 'play' && ((st.d && st.d.phase === 'choose') || (st.f && st.f.phase === 'write') || (st.i && (st.i.phase === 'clue' || st.i.phase === 'vote')))) gnSound('turn'); }
   GN.lastMark = mark;
   const key = st.phase === 'play' && st.game === 'draw' && st.d ? gdKey(st) : '';
   if (key !== GN.strokesKey) { GN.strokes = []; GN.rcur = null; GN.cur = null; GN.strokesKey = key; GN.dq = { next: 1 }; GN.dqOut = 0; GN.out = []; gnRedraw(); gnDrainHeld(); }
@@ -488,7 +500,7 @@ function gnAct(u, p) {
   const st = GN.st; if (!st || st.phase !== 'play' || !st.joined.includes(u)) return;
   if (st.game === 'draw' && p.a === 'pick') gdPick(u, p.i);
   if (st.game === 'fib') { if (p.a === 'fib') gfFib(u, p.text); if (p.a === 'vote') gfVote(u, p.k); }
-  if (st.game === 'imp') { if (p.a === 'clue') giClue(u, p.text); if (p.a === 'vote') giVote(u, p.target); if (p.a === 'guess') giGuess(u, p.id); }
+  if (st.game === 'imp') { if (p.a === 'clue') giClue(u, p.text); if (p.a === 'ready') giReady(u); if (p.a === 'vote') giVote(u, p.target); if (p.a === 'guess') giGuess(u, p.id); }
 }
 function gnDo(a, extra) { gnSend(Object.assign({ t: 'act', a }, extra || {})); }
 // buttons carry their value in data attributes: nothing a player typed or chose ever becomes code
@@ -497,7 +509,8 @@ function gnClick(e) {
   const a = b.dataset.act, v = b.dataset.v || '';
   if (a === 'pick') gnDo('pick', { i: Number(v) | 0 });
   else if (a === 'fvote') gnDo('vote', { k: Number(v) | 0 });
-  else if (a === 'ivote') { if (GN_ID_RE.test(v)) gnDo('vote', { target: v }); }
+  else if (a === 'ivote') { if (GN_ID_RE.test(v) || v === 'skip') gnDo('vote', { target: v }); }
+  else if (a === 'iready') gnDo('ready');
   else if (a === 'iguess') gnDo('guess', { id: v.slice(0, 120) });
   else if (a === 'game') { if (GN_GAMES[v]) gnSetGame(v); }
 }
@@ -957,9 +970,18 @@ function gfTick(st) {
   else if (f.phase === 'reveal') gnUpdate(st => { if (st.f.round >= st.settings.fibRounds) gnEnd(st); else { st.f.round++; gfNew(st); } });
 }
 
-// ================= WHO'S THE IMPOSTOR? =================
+// ================= WHO'S THE IMPOSTOR? (Among Us style) =================
+// One game: everyone gets the same film except one secret impostor, who gets a similar one. Then, in cycles:
+//   clue (everyone writes a clue at the same time) -> discuss (all clues shown, talk in the chat) -> vote -> result.
+// Voting out the impostor wins the game for the crew. Voting out a crew member removes them and a new cycle starts with new clues.
+// The impostor wins when only two players are left, or when nobody was caught in time. Only the host's device runs this (like the other games).
+const GI_MAX_CYCLES = 4;
 const giKey = st => 'i:' + st.i.round + ':' + (st.i.tries || 0);
 function giPopular(m) { const v = m.totalVotes || 0; return m.type === 'Movie' && m.poster && ((m.language === 'en' && v >= 6000) || (dcIsIndian(m) && v >= 400)); }
+const giClueSec = st => Number(st.settings.impClueSec) || 45;
+const giTalkSec = st => Number(st.settings.impTalkSec) || 60;
+// the players still in the game and here: the list fixed at the start of the game, minus those voted out or gone (someone who joins later watches)
+function giAlive(st) { const i = st.i, out = i.out || []; return (i.alive || []).filter(u => !out.includes(u) && gnHere(u)); }
 function giInit(st) { st.i = { round: 1, used: [], tries: 0 }; giNew(st); }
 function giNew(st) {
   const i = st.i, pool = mediaDatabase.filter(m => giPopular(m) && !i.used.includes(m.id));
@@ -972,64 +994,99 @@ function giNew(st) {
   if (!A || !B) { gnEnd(st); return; }
   const here = gnHereIds(), imp = here[gnRand(here.length)];
   i.tries = (i.tries || 0) + 1; i.used.push(A.id);
-  i.order = gnShuffle(here); i.turn = 0; i.lap = 1; i.clues = []; i.votes = {}; i.guessOpts = null; i.imp = null; i.result = null; i.gain = {}; i.phase = 'clue';
-  GN.sec = GN.sec || {}; GN.sec.imp = { k: giKey(st), A: gnCompact(A), B: gnCompact(B), imp, guess: null };
-  gnDeadline(st, 30);
+  Object.assign(i, { cycle: 1, players: here.slice(), alive: here.slice(), out: [], clues: [], votes: {}, voters: [], submitted: {}, ready: {}, tally: null, skips: 0, ejected: null, guessOpts: null, imp: null, result: null, gain: {}, phase: 'clue' });
+  GN.sec = GN.sec || {}; GN.sec.imp = { k: giKey(st), A: gnCompact(A), B: gnCompact(B), imp, guess: null, pend: {} };
+  gnDeadline(st, giClueSec(st));
   const sec = GN.sec.imp;
   setTimeout(() => here.forEach(u => gnSendSecret(u, { k: sec.k, film: u === imp ? sec.B : sec.A })), 0);
 }
 function giTitleWords(f) { return String(f.title).toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !['the', 'and', 'for', 'with', 'from'].includes(w)); }
+
+// ---- clue: everyone at once; the clues stay with the host until the talking starts, so nobody can copy another player's
 function giClue(u, text) {
-  const st = GN.st, i = st && st.i, s = GN.sec && GN.sec.imp; if (!i || i.phase !== 'clue' || i.order[i.turn] !== u || !s) return;
+  const st = GN.st, i = st && st.i, s = GN.sec && GN.sec.imp;
+  if (!i || i.phase !== 'clue' || !s || !(i.alive || []).includes(u) || (i.out || []).includes(u)) return;
   const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 30); if (!t) return;
   const words = new Set(t.toLowerCase().split(/[^a-z0-9]+/));
   if (giTitleWords(s.A).concat(giTitleWords(s.B)).some(w => words.has(w))) { gnSend({ t: 'note', to: u, text: 'That clue uses a word from the film\'s title. Try another one.' }); return; }
-  gnUpdate(st => { st.i.clues.push({ u, text: t, lap: st.i.lap }); giAdvance(st); });
+  s.pend[u] = t;
+  if (i.submitted[u]) { gnSend({ t: 'note', to: u, text: 'Clue changed.' }); return; }
+  gnUpdate(st => { st.i.submitted[u] = true; if (giAlive(st).every(x => st.i.submitted[x])) giToDiscuss(st); });
 }
-function giAdvance(st) {
-  const i = st.i;
-  do { i.turn++; if (i.turn >= i.order.length) { i.turn = 0; i.lap++; } } while (i.lap <= st.settings.impLaps && !gnHere(i.order[i.turn]));
-  if (i.lap > st.settings.impLaps) { i.phase = 'vote'; gnDeadline(st, 60); } else gnDeadline(st, 30);
+function giToDiscuss(st) {
+  const i = st.i, s = GN.sec && GN.sec.imp, pend = (s && s.pend) || {};
+  i.alive = giAlive(st);
+  i.alive.forEach(u => i.clues.push(pend[u] ? { u, text: pend[u], c: i.cycle } : { u, text: '(no clue)', c: i.cycle, miss: true }));
+  if (s) s.pend = {};
+  i.ready = {}; i.phase = 'discuss'; gnDeadline(st, giTalkSec(st));
 }
+// ---- discuss: the timer, or everyone pressing "Ready to vote"
+function giReady(u) {
+  const st = GN.st, i = st && st.i; if (!i || i.phase !== 'discuss' || !(i.alive || []).includes(u) || i.ready[u]) return;
+  gnUpdate(st => { st.i.ready[u] = true; if (giAlive(st).every(x => st.i.ready[x])) giToVote(st); });
+}
+function giToVote(st) { const i = st.i; i.alive = giAlive(st); i.votes = {}; i.phase = 'vote'; gnDeadline(st, 40); }
+// ---- vote: one vote each (a player or "skip"), final once cast. Everyone sees who has voted; who voted for whom shows once you have voted yourself.
 function giVote(u, target) {
-  const st = GN.st, i = st && st.i; if (!i || i.phase !== 'vote' || target === u || !(st.joined || []).includes(target)) return;
-  gnUpdate(st => { st.i.votes[u] = target; if (gnHereIds().every(x => st.i.votes[x] != null)) giTally(st); });
+  const st = GN.st, i = st && st.i; if (!i || i.phase !== 'vote' || !(i.alive || []).includes(u) || i.votes[u] != null) return;
+  if (target !== 'skip' && (target === u || !i.alive.includes(target))) return;
+  gnUpdate(st => { st.i.votes[u] = target; if (giAlive(st).every(x => st.i.votes[x] != null)) giTally(st); });
 }
+// the most votes is voted out; a tie, or as many skips (and players who did not vote) as votes, means nobody
 function giTally(st) {
-  const i = st.i, s = GN.sec.imp, n = {}; Object.values(i.votes).forEach(t => { n[t] = (n[t] || 0) + 1; });
+  const i = st.i, s = GN.sec.imp, n = {}; i.voters = i.alive.slice();
+  i.voters.forEach(u => { const t = i.votes[u]; if (t && t !== 'skip') n[t] = (n[t] || 0) + 1; });
+  const skips = i.voters.filter(u => !i.votes[u] || i.votes[u] === 'skip').length;
   const max = Math.max(0, ...Object.values(n)), top = Object.keys(n).filter(k => n[k] === max);
-  const caught = max > 0 && top.length === 1 && top[0] === s.imp, tie = max > 0 && top.length > 1;
-  if (caught) {
+  const ej = max > 0 && top.length === 1 && max > skips ? top[0] : null;
+  i.tally = n; i.skips = skips; i.ejected = ej ? { u: ej, imp: ej === s.imp } : null;
+  if (ej) { i.out.push(ej); i.alive = i.alive.filter(u => u !== ej); }
+  i.phase = 'result'; gnDeadline(st, 10);
+}
+function giAfterResult(st) {
+  const i = st.i, s = GN.sec.imp;
+  if (i.ejected && i.ejected.imp) {            // the crew found them: the impostor gets one last guess at the real film for bonus points
     let others = []; try { others = dcSimilar(mediaDatabase.find(m => m.id === s.A.id), 6, 10); } catch (e) {}
     i.guessOpts = gnShuffle([s.A].concat(others.filter(x => x.id !== s.B.id && x.id !== s.A.id).slice(0, 3).map(gnCompact)));
-    i.imp = s.imp; i.phase = 'guess'; gnDeadline(st, 25);
-  } else giReveal(st, { caught: false, tie });
+    i.imp = s.imp; i.phase = 'guess'; gnDeadline(st, 25); return;
+  }
+  if (giAlive(st).length <= 2) { giReveal(st, { won: 'imp', why: 'Only two players were left, so nobody could stop the impostor.' }); return; }
+  if (i.cycle >= GI_MAX_CYCLES) { giReveal(st, { won: 'imp', why: 'Nobody was caught in time.' }); return; }
+  i.cycle++; i.submitted = {}; i.ready = {}; i.votes = {}; i.voters = []; i.tally = null; i.skips = 0; i.ejected = null;
+  i.alive = giAlive(st); i.phase = 'clue'; gnDeadline(st, giClueSec(st));
 }
 function giGuess(u, id) {
   const st = GN.st, i = st && st.i, s = GN.sec && GN.sec.imp; if (!i || i.phase !== 'guess' || !s || u !== s.imp) return;
-  s.guess = String(id); gnUpdate(st => giReveal(st, { caught: true }));
+  s.guess = String(id).slice(0, 120); gnUpdate(st => giReveal(st, { won: 'crew' }));
 }
 function giReveal(st, o) {
   const i = st.i, s = GN.sec && GN.sec.imp; i.gain = {};
   if (!s) { i.phase = 'reveal'; i.result = null; gnDeadline(st, 6); return; }
   const add = (u, p) => { i.gain[u] = (i.gain[u] || 0) + p; gnAddScore(st, u, p); };
-  if (o.left) { /* the impostor left: nobody scores this round */ }
-  else if (o.caught) { Object.entries(i.votes).forEach(([u, t]) => { if (t === s.imp) add(u, 100); }); if (s.guess === s.A.id) add(s.imp, 150); }
-  else { add(s.imp, 300); Object.entries(i.votes).forEach(([u, t]) => { if (t === s.imp) add(u, 50); }); }   // a small reward for those who did spot them
+  const here = u => gnHere(u);
+  if (o.left) { /* the impostor left: nobody scores this game */ }
+  else if (o.won === 'crew') {
+    (i.players || []).filter(u => u !== s.imp && here(u)).forEach(u => add(u, 100));
+    (i.voters || []).filter(u => i.votes[u] === s.imp && here(u)).forEach(u => add(u, 50));      // a bonus for those who voted for the impostor
+    if (s.guess === s.A.id) add(s.imp, 150);
+  } else add(s.imp, 300);
   i.imp = s.imp;
-  i.result = { A: s.A, B: s.B, imp: s.imp, caught: !!o.caught, tie: !!o.tie, left: !!o.left, guessed: o.caught ? s.guess === s.A.id : null, guessMade: !!s.guess };
+  i.result = { A: s.A, B: s.B, imp: s.imp, won: o.left ? 'left' : o.won, why: String(o.why || '').slice(0, 120), guessed: o.won === 'crew' ? s.guess === s.A.id : null, guessMade: !!s.guess };
   i.phase = 'reveal'; gnDeadline(st, 14);
 }
 function giTick(st) {
   const i = st.i; if (!i) return;
   const s = GN.sec && GN.sec.imp;
   if (i.phase !== 'reveal' && (!s || s.k !== giKey(st))) { gnUpdate(st => giNew(st)); return; }
-  if (i.phase !== 'reveal' && s && !gnHere(s.imp)) { gnUpdate(st => giReveal(st, { left: true })); gnBroadcastSys(`${gnName(s.imp)} was the impostor and left the room, so this round is over.`); return; }
-  if (i.phase === 'clue' && !gnHere(i.order[i.turn])) { gnUpdate(st => giAdvance(st)); return; }
-  if (Date.now() <= st.deadline) return;
-  if (i.phase === 'clue') gnUpdate(st => { st.i.clues.push({ u: st.i.order[st.i.turn], text: '(no clue)', lap: st.i.lap, miss: true }); giAdvance(st); });
-  else if (i.phase === 'vote') gnUpdate(st => giTally(st));
-  else if (i.phase === 'guess') gnUpdate(st => giReveal(st, { caught: true }));
+  if (i.phase !== 'reveal' && s && !gnHere(s.imp)) { gnUpdate(st => giReveal(st, { left: true })); gnBroadcastSys(`${gnName(s.imp)} was the impostor and left the room, so this game is over.`); return; }
+  const alive = giAlive(st), late = Date.now() > st.deadline;
+  if (['clue', 'discuss', 'vote'].includes(i.phase) && alive.length < 3 && (i.out || []).length) { gnUpdate(st => giReveal(st, { won: 'imp', why: 'Only two players were left, so nobody could stop the impostor.' })); return; }
+  if (i.phase === 'clue' && (late || alive.every(u => i.submitted[u]))) { gnUpdate(st => giToDiscuss(st)); return; }
+  if (i.phase === 'discuss' && (late || alive.every(u => i.ready[u]))) { gnUpdate(st => giToVote(st)); return; }
+  if (i.phase === 'vote' && (late || alive.every(u => i.votes[u] != null))) { gnUpdate(st => giTally(st)); return; }
+  if (!late) return;
+  if (i.phase === 'result') gnUpdate(st => giAfterResult(st));
+  else if (i.phase === 'guess') gnUpdate(st => giReveal(st, { won: 'crew' }));
   else if (i.phase === 'reveal') gnUpdate(st => { if (st.i.round >= st.settings.impRounds) gnEnd(st); else { st.i.round++; st.i.tries = 0; giNew(st); } });
 }
 
@@ -1106,9 +1163,10 @@ function gnRenderPlayers() {
   const list = GN.members.slice().sort((a, b) => score(b.id) - score(a.id));
   const d = st && st.phase === 'play' && st.game === 'draw' ? st.d : null;
   el.innerHTML = list.map((m, k) => {
-    const badge = d && d.drawer === m.id ? '<i class="fa-solid fa-pencil text-[11px] text-amber-300" title="Drawing"></i>' : d && d.guessed && d.guessed[m.id] != null ? '<i class="fa-solid fa-check text-[11px] text-green-400" title="Guessed"></i>' : gnDone(m.id) ? '<i class="fa-solid fa-check text-[11px] text-green-400" title="Done"></i>' : '';
+    const ghost = !!(st && st.phase === 'play' && st.game === 'imp' && st.i && (st.i.out || []).includes(m.id));
+    const badge = ghost ? '<i class="fa-solid fa-ghost text-[11px] text-white/60" title="Voted out"></i>' : d && d.drawer === m.id ? '<i class="fa-solid fa-pencil text-[11px] text-amber-300" title="Drawing"></i>' : d && d.guessed && d.guessed[m.id] != null ? '<i class="fa-solid fa-check text-[11px] text-green-400" title="Guessed"></i>' : gnDone(m.id) ? '<i class="fa-solid fa-check text-[11px] text-green-400" title="Done"></i>' : '';
     const gain = gnGain(m.id);
-    return `<div class="flex shrink-0 items-center gap-2 rounded-xl px-2.5 py-1.5 ${m.id === me ? 'bg-white/[0.09]' : 'bg-white/[0.03]'} ${m.away ? 'opacity-60' : ''} ring-1 ring-white/[0.06] lg:w-full">
+    return `<div class="flex shrink-0 items-center gap-2 rounded-xl px-2.5 py-1.5 ${m.id === me ? 'bg-white/[0.09]' : 'bg-white/[0.03]'} ${m.away || ghost ? 'opacity-60' : ''} ring-1 ring-white/[0.06] lg:w-full">
       <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-black" style="background:${gnColorOf(m.id)}">${esc(gnName(m.id).slice(0, 1).toUpperCase())}</span>
       <span class="min-w-0"><span class="flex items-center gap-1.5 text-[13px] font-medium leading-tight"><span class="max-w-[90px] truncate lg:max-w-[120px]">${esc(gnName(m.id))}</span>${m.id === me ? '<span class="text-white/40">(you)</span>' : ''}${host === m.id ? '<i class="fa-solid fa-crown text-[10px] text-amber-300" title="Host"></i>' : ''}${badge}</span><span class="block text-[11px] tabular-nums text-white/50">${score(m.id)} pts${gain ? ` <span class="text-green-400">+${gain}</span>` : ''}${m.away ? ' · away' : ''}</span></span>
       ${inGame ? `<span class="ml-auto hidden text-xs text-white/35 lg:inline">#${k + 1}</span>` : ''}
@@ -1125,7 +1183,7 @@ function gnGain(u) {
 function gnDone(u) {
   const st = GN.st; if (!st || st.phase !== 'play') return false;
   if (st.game === 'fib' && st.f) return (st.f.phase === 'write' && !!st.f.submitted[u]) || (st.f.phase === 'vote' && st.f.votes[u] != null);
-  if (st.game === 'imp' && st.i) return st.i.phase === 'vote' && st.i.votes[u] != null;
+  if (st.game === 'imp' && st.i) return (st.i.phase === 'clue' && !!st.i.submitted[u]) || (st.i.phase === 'discuss' && !!st.i.ready[u]) || (st.i.phase === 'vote' && st.i.votes[u] != null);
   return false;
 }
 function gnTimeBar() { return '<div class="h-1 overflow-hidden rounded-full bg-white/10"><div id="gnTimeBar" class="h-full rounded-full bg-gradient-to-r from-purple-400 to-blue-400 transition-[width] duration-200 ease-linear" style="width:100%"></div></div>'; }
@@ -1164,7 +1222,7 @@ function gnLobbyHtml(st) {
   const sel = (k, opts) => host ? `<select onchange="gnSetting('${k}', this.value)" class="rounded-full bg-white/[0.06] px-3 py-2 text-sm text-white ring-1 ring-white/10">${opts.map(([v, l]) => `<option value="${v}" class="bg-[#14141A]" ${String(s[k]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>` : `<span class="rounded-full bg-white/[0.04] px-3 py-2 text-sm text-white/70">${(opts.find(([v]) => String(v) === String(s[k])) || [0, ''])[1]}</span>`;
   const settings = g === 'draw' ? `${sel('rounds', [[2, '2 rounds'], [3, '3 rounds'], [4, '4 rounds'], [5, '5 rounds']])}${sel('drawSec', [[60, '60 s to draw'], [80, '80 s to draw'], [100, '100 s to draw'], [120, '120 s to draw']])}${sel('pool', [['mix', 'Hollywood + Indian'], ['hw', 'Hollywood only'], ['in', 'Indian only']])}`
     : g === 'fib' ? sel('fibRounds', [[3, '3 rounds'], [4, '4 rounds'], [5, '5 rounds'], [6, '6 rounds']])
-    : `${sel('impRounds', [[2, '2 rounds'], [3, '3 rounds'], [4, '4 rounds'], [5, '5 rounds']])}${sel('impLaps', [[1, '1 clue each'], [2, '2 clues each'], [3, '3 clues each']])}`;
+    : `${sel('impRounds', [[1, '1 game'], [2, '2 games'], [3, '3 games'], [4, '4 games']])}${sel('impClueSec', [[30, '30 s for clues'], [45, '45 s for clues'], [60, '60 s for clues']])}${sel('impTalkSec', [[45, '45 s to talk'], [60, '60 s to talk'], [90, '90 s to talk'], [120, '120 s to talk']])}`;
   const n = gnHereIds().length, need = GN_GAMES[g].min;
   const start = host ? `<button type="button" onclick="gnStart()" class="w-full rounded-full bg-white py-3 text-sm font-semibold text-black transition active:scale-[.98] disabled:opacity-40 sm:w-auto sm:px-10 sm:hover:bg-white/90" ${n < need ? 'disabled' : ''}>Start ${esc(GN_GAMES[g].name)}</button>${n < need ? `<div class="mt-2 text-sm text-white/50">Waiting for ${need - n} more player${need - n === 1 ? '' : 's'}. Send the link to your friends.</div>` : ''}` : '<div class="rounded-xl bg-white/[0.04] px-4 py-3 text-sm text-white/60"><i class="fa-solid fa-hourglass-half mr-2 text-xs"></i>Waiting for the host to pick a game and start.</div>';
   return `
@@ -1236,41 +1294,75 @@ function gfSubmit() {
 }
 function giStageHtml(st) {
   const i = st.i, me = gnMeId(); if (!i) return '';
+  const alive = i.alive || [], out = i.out || [], iAmIn = alive.includes(me), phase = i.phase;
   const mine = gnMine('i', giKey(st)), myFilm = mine && mine.film;
+  const nm = u => esc(gnName(u));
+  const dot = u => `<span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-black" style="background:${gnColorOf(u)}">${esc(gnName(u).slice(0, 1).toUpperCase())}</span>`;
+  const chip = (u, ok) => `<span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs ring-1 ${ok ? 'bg-green-500/15 text-green-200 ring-green-400/30' : 'bg-white/[0.04] text-white/55 ring-white/10'}"><i class="fa-solid ${ok ? 'fa-check' : 'fa-ellipsis'} text-[10px]"></i>${nm(u)}</span>`;
   const card = (f, label, cls) => f ? `<div class="flex items-center gap-3 rounded-2xl p-3 ring-1 ${cls || 'bg-white/[0.04] ring-white/[0.08]'}">${gnPoster(f, 'h-20 w-14')}<div class="min-w-0"><div class="text-xs uppercase tracking-[0.14em] text-white/50">${label}</div><div class="font-display text-xl leading-tight">${esc(f.title)}</div><div class="text-xs text-white/50">${esc(f.year)}</div></div></div>` : `<div class="rounded-2xl bg-white/[0.04] p-4 text-sm text-white/50">${label}: getting your film…</div>`;
-  const clues = i.clues.length ? `<div class="space-y-1.5">${i.clues.map(c => `<div class="flex items-center gap-2 text-sm"><span class="h-2 w-2 shrink-0 rounded-full" style="background:${gnColorOf(c.u)}"></span><span class="w-24 shrink-0 truncate text-white/60">${esc(gnName(c.u))}</span><span class="${c.miss ? 'text-white/35' : 'font-medium text-white'}">${esc(c.text)}</span></div>`).join('')}</div>` : '';
+  const panel = inner => `<div class="rounded-2xl bg-white/[0.03] p-4 ring-1 ring-white/[0.06]">${inner}</div>`;
+  // every clue so far, grouped by cycle; players who were voted out are struck through
+  const board = () => {
+    if (!(i.clues || []).length) return '';
+    const cycles = [...new Set(i.clues.map(c => c.c))];
+    return panel(`<div class="mb-1 text-xs uppercase tracking-[0.14em] text-white/50">Clues</div>${cycles.map(cy => `${cycles.length > 1 ? `<div class="mt-3 text-xs text-white/40">Cycle ${cy}</div>` : ''}<div class="mt-1 space-y-1.5">${i.clues.filter(c => c.c === cy).map(c => `<div class="flex items-center gap-2 text-sm">${dot(c.u)}<span class="w-24 shrink-0 truncate text-white/60 ${out.includes(c.u) ? 'line-through' : ''}">${nm(c.u)}</span><span class="${c.miss ? 'text-white/35' : 'font-medium text-white'}">${esc(c.text)}</span></div>`).join('')}</div>`).join('')}`);
+  };
+  const spectate = !iAmIn && phase !== 'reveal' ? `<div class="rounded-xl bg-white/[0.05] px-4 py-3 text-center text-sm text-white/65"><i class="fa-solid fa-ghost mr-2"></i>${out.includes(me) ? 'You were voted out. Keep watching: you cannot talk or vote.' : 'This game has already started. You will play the next one.'}</div>` : '';
   let body = '';
-  if (i.phase === 'clue') {
-    const who = i.order[i.turn], myTurn = who === me;
-    body = `<div class="rounded-2xl bg-white/[0.03] p-4 ring-1 ring-white/[0.06]"><div class="mb-2 text-sm text-white/70">Clue ${i.lap}/${st.settings.impLaps}: ${myTurn ? '<b class="text-white">your turn.</b> Give one word or a short hint about your film, without words from its title. Don\'t make it too obvious!' : `<b class="text-white">${esc(gnName(who))}</b> is thinking of a clue…`}</div>${myTurn ? `<div class="flex gap-2"><input id="gnClueInput" data-keep maxlength="30" placeholder="One word or a short hint" class="min-w-0 flex-1 rounded-full bg-white/[0.06] px-4 py-3 text-[15px] text-white ring-1 ring-white/10 placeholder:text-white/30 focus:outline-none focus:ring-white/30" onkeydown="if(event.key==='Enter')giSubmitClue()"><button type="button" onclick="giSubmitClue()" class="rounded-full bg-white px-5 text-sm font-semibold text-black">Send</button></div>` : ''}${clues ? '<div class="mt-3 border-t border-white/10 pt-3">' + clues + '</div>' : ''}</div>`;
-  } else if (i.phase === 'vote') {
-    const mineVote = i.votes[me];
-    body = `<div class="rounded-2xl bg-white/[0.03] p-4 ring-1 ring-white/[0.06]">${clues}</div><div class="text-sm text-white/70">Who is the <b class="text-white">impostor</b>? Discuss in the chat, then vote. ${mineVote ? '<span class="text-green-300">Vote in.</span>' : ''}</div><div class="grid grid-cols-2 gap-2 sm:grid-cols-3">${GN.members.filter(m => m.id !== me && (st.joined || []).includes(m.id)).map(m => `<button type="button" data-act="ivote" data-v="${m.id}" class="flex items-center gap-2 rounded-2xl px-3 py-3 text-left ring-1 transition ${mineVote === m.id ? 'bg-rose-500/25 ring-rose-300/60' : 'bg-white/[0.05] ring-white/10 active:scale-[.98]'}"><span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-black" style="background:${gnColorOf(m.id)}">${esc(gnName(m.id).slice(0, 1).toUpperCase())}</span><span class="truncate text-sm font-medium">${esc(gnName(m.id))}</span></button>`).join('')}</div>`;
-  } else if (i.phase === 'guess') {
+  if (phase === 'clue') {
+    const done = !!i.submitted[me];
+    body = panel(`<div class="mb-2 text-sm text-white/70"><b class="text-white">Get your clue ready.</b> One word or a short hint about your film, without words from its title. Everyone writes at the same time, and all clues show together. Don't make it too obvious!</div>${iAmIn ? `<div class="flex gap-2"><input id="gnClueInput" data-keep maxlength="30" placeholder="One word or a short hint" class="min-w-0 flex-1 rounded-full bg-white/[0.06] px-4 py-3 text-[15px] text-white ring-1 ring-white/10 placeholder:text-white/30 focus:outline-none focus:ring-white/30" onkeydown="if(event.key==='Enter')giSubmitClue()"><button type="button" onclick="giSubmitClue()" class="rounded-full bg-white px-5 text-sm font-semibold text-black">${done ? 'Change' : 'Lock in'}</button></div>${done ? '<div class="mt-2 text-sm text-green-300"><i class="fa-solid fa-check mr-1"></i>Clue locked in. You can still change it until the time is up.</div>' : ''}` : ''}<div class="mt-3 flex flex-wrap gap-2">${alive.map(u => chip(u, !!i.submitted[u])).join('')}</div>`) + (i.cycle > 1 ? board() : '');
+  } else if (phase === 'discuss') {
+    const n = alive.filter(u => i.ready[u]).length, mineReady = !!i.ready[me];
+    body = board() + panel(`<div class="text-sm text-white/70"><b class="text-white">Who is the impostor?</b> Talk it over in the chat. Whose clue does not fit your film?</div>${iAmIn ? `<button type="button" data-act="iready" ${mineReady ? 'disabled' : ''} class="mt-3 w-full rounded-full bg-white py-2.5 text-sm font-semibold text-black transition active:scale-[.98] disabled:opacity-50 sm:w-auto sm:px-8">${mineReady ? 'Waiting for the others…' : 'I am ready to vote'}</button>` : ''}<div class="mt-2 text-xs text-white/45">${n} of ${alive.length} ready. Voting starts when everyone is ready or the time is up.</div>`);
+  } else if (phase === 'vote') {
+    const mineVote = i.votes[me], voted = mineVote != null, canVote = iAmIn && !voted;
+    const btn = u => `<button type="button" data-act="ivote" data-v="${u}" ${canVote ? '' : 'disabled'} class="flex items-center gap-2 rounded-2xl px-3 py-3 text-left ring-1 transition ${mineVote === u ? 'bg-rose-500/25 ring-rose-300/60' : 'bg-white/[0.05] ring-white/10'} ${canVote ? 'active:scale-[.98]' : ''}">${dot(u)}<span class="min-w-0 flex-1 truncate text-sm font-medium">${nm(u)}</span>${i.votes[u] != null ? '<i class="fa-solid fa-check text-xs text-green-400" title="Has voted"></i>' : ''}</button>`;
+    const seeVotes = voted || !iAmIn;    // you see who voted for whom once you have voted yourself (spectators watch live)
+    const list = seeVotes ? alive.filter(u => i.votes[u] != null).map(u => `<div class="flex items-center gap-2 text-sm">${dot(u)}<span class="truncate">${nm(u)}</span><i class="fa-solid fa-arrow-right text-[10px] text-white/40"></i><span class="truncate font-medium ${i.votes[u] === 'skip' ? 'text-white/55' : 'text-rose-200'}">${i.votes[u] === 'skip' ? 'Skip' : nm(i.votes[u])}</span></div>`).join('') : '';
+    body = board() + `<div class="text-sm text-white/70">Vote for the <b class="text-white">impostor</b>. ${voted ? '<span class="text-green-300">Your vote is in.</span>' : 'You cannot change your vote.'}</div><div class="grid grid-cols-2 gap-2 sm:grid-cols-3">${alive.filter(u => u !== me).map(btn).join('')}<button type="button" data-act="ivote" data-v="skip" ${canVote ? '' : 'disabled'} class="flex items-center justify-center gap-2 rounded-2xl px-3 py-3 text-sm ring-1 transition ${mineVote === 'skip' ? 'bg-white/20 ring-white/50' : 'bg-white/[0.03] ring-white/10 text-white/70'}"><i class="fa-solid fa-forward text-xs"></i>Skip vote</button></div>`
+      + panel(`<div class="mb-2 text-xs uppercase tracking-[0.14em] text-white/50">Votes · ${alive.filter(u => i.votes[u] != null).length} of ${alive.length} in</div><div class="mb-2 flex flex-wrap gap-2">${alive.map(u => chip(u, i.votes[u] != null)).join('')}</div>${seeVotes ? (list ? `<div class="space-y-1.5 border-t border-white/10 pt-3">${list}</div>` : '') : '<div class="text-xs text-white/45">Cast your vote to see who voted for whom.</div>'}`);
+  } else if (phase === 'result') {
+    const e = i.ejected, voters = i.voters || [], tally = i.tally || {};
+    const head = e ? (e.imp ? `<div class="rounded-2xl bg-green-500/15 p-5 text-center ring-1 ring-green-400/30"><div class="font-display text-2xl">${nm(e.u)} was the Impostor!</div><div class="mt-1 text-sm text-white/65">The crew found them.</div></div>`
+        : `<div class="rounded-2xl bg-rose-500/15 p-5 text-center ring-1 ring-rose-400/30"><div class="font-display text-2xl">${nm(e.u)} was not the Impostor.</div><div class="mt-1 text-sm text-white/65">${alive.length} players are left. The impostor is still among you.</div></div>`)
+      : `<div class="rounded-2xl bg-white/[0.05] p-5 text-center ring-1 ring-white/10"><div class="font-display text-2xl">No one was ejected.</div><div class="mt-1 text-sm text-white/65">The vote was tied or skipped.</div></div>`;
+    const rows = voters.map(u => `<div class="flex items-center gap-2 text-sm">${dot(u)}<span class="truncate">${nm(u)}</span><i class="fa-solid fa-arrow-right text-[10px] text-white/40"></i><span class="truncate font-medium ${!i.votes[u] || i.votes[u] === 'skip' ? 'text-white/55' : 'text-rose-200'}">${!i.votes[u] ? 'Did not vote' : i.votes[u] === 'skip' ? 'Skip' : nm(i.votes[u])}</span></div>`).join('');
+    const counts = Object.entries(tally).sort((a, b) => b[1] - a[1]).map(([u, c]) => `${nm(u)}: ${c}`).join(' · ');
+    body = head + panel(`<div class="mb-2 text-xs uppercase tracking-[0.14em] text-white/50">The votes</div><div class="space-y-1.5">${rows}</div><div class="mt-3 border-t border-white/10 pt-2 text-xs text-white/55">${counts || 'No votes for anyone'}${i.skips ? ` · Skipped: ${i.skips}` : ''}</div>`);
+  } else if (phase === 'guess') {
     body = me === i.imp ? `<div class="rounded-2xl bg-rose-500/15 p-4 ring-1 ring-rose-400/30"><div class="font-semibold text-rose-200">You were caught: you are the impostor!</div><div class="mt-1 text-sm text-white/70">Last chance: which film did everyone else have? Guess right for 150 points.</div></div><div class="grid grid-cols-2 gap-2 sm:grid-cols-4">${(i.guessOpts || []).map(o => `<button type="button" data-act="iguess" data-v="${esc(o.id)}" class="overflow-hidden rounded-xl bg-white/[0.05] text-left ring-1 ring-white/10 active:scale-[.98]">${gnPoster(o, 'aspect-[2/3] w-full')}<span class="block p-2 text-[13px] font-semibold leading-tight">${esc(o.title)}</span></button>`).join('')}</div>`
-      : `<div class="rounded-2xl bg-white/[0.04] p-5 text-center"><div class="font-display text-2xl">${esc(gnName(i.imp))} was the impostor!</div><div class="mt-1 text-sm text-white/60">They get one guess at your film for bonus points…</div></div>`;
+      : `<div class="rounded-2xl bg-white/[0.04] p-5 text-center"><div class="font-display text-2xl">${nm(i.imp)} was the impostor!</div><div class="mt-1 text-sm text-white/60">They get one guess at your film for bonus points…</div></div>`;
   } else {
-    const r = i.result, n = {}; Object.values(i.votes).forEach(t => { n[t] = (n[t] || 0) + 1; });
-    if (!r) body = '<div class="rounded-2xl bg-white/[0.04] p-5 text-center text-white/60">Round over.</div>';
+    const r = i.result;
+    if (!r) body = '<div class="rounded-2xl bg-white/[0.04] p-5 text-center text-white/60">Game over.</div>';
     else {
-      const head = r.left ? 'The impostor left' : r.caught ? 'Caught!' : r.tie ? 'It was a tie, so the impostor got away!' : 'The impostor got away!';
-      const sub = r.left ? 'Nobody scores this round.' : r.caught ? (r.guessed ? 'and still guessed the film! +150' : r.guessMade ? 'and guessed the wrong film.' : 'and did not guess the film.') : '+300 for the impostor. Anyone who voted for them gets +50.';
-      body = `<div class="rounded-2xl p-4 text-center ring-1 ${r.caught ? 'bg-green-500/15 ring-green-400/30' : 'bg-rose-500/15 ring-rose-400/30'}"><div class="text-xs uppercase tracking-[0.16em] text-white/55">${head}</div><div class="mt-1 font-display text-2xl">${esc(gnName(r.imp))} was the impostor</div><div class="mt-1 text-sm text-white/65">${sub}</div></div>
-        <div class="grid gap-2 sm:grid-cols-2">${card(r.A, 'Everyone else had')}${card(r.B, 'The impostor had', 'bg-rose-500/10 ring-rose-400/25')}</div>
-        <div class="rounded-2xl bg-white/[0.03] p-4 text-sm ring-1 ring-white/[0.06]"><div class="mb-2 text-white/55">Votes</div>${Object.entries(n).sort((a, b) => b[1] - a[1]).map(([u, c]) => `<div>${esc(gnName(u))}: ${c}</div>`).join('') || '<div class="text-white/40">Nobody voted.</div>'}</div>`;
+      const crew = r.won === 'crew', left = r.won === 'left';
+      const head = left ? 'The impostor left' : crew ? 'The crew wins!' : 'The impostor wins!';
+      const sub = left ? 'Nobody scores this game.' : crew ? (r.guessed ? 'They were caught, but still guessed the film! +150' : r.guessMade ? 'They were caught and guessed the wrong film.' : 'They were caught.') : `${esc(r.why)} +300 for the impostor.`;
+      body = `<div class="rounded-2xl p-4 text-center ring-1 ${crew ? 'bg-green-500/15 ring-green-400/30' : 'bg-rose-500/15 ring-rose-400/30'}"><div class="text-xs uppercase tracking-[0.16em] text-white/55">${head}</div><div class="mt-1 font-display text-2xl">${nm(r.imp)} was the impostor</div><div class="mt-1 text-sm text-white/65">${sub}</div></div>
+        <div class="grid gap-2 sm:grid-cols-2">${card(r.A, 'Everyone else had')}${card(r.B, 'The impostor had', 'bg-rose-500/10 ring-rose-400/25')}</div>${board()}`;
     }
   }
-  const showCard = i.phase === 'clue' || i.phase === 'vote' || (i.phase === 'guess' && me !== i.imp);
-  return `<div class="mx-auto max-w-2xl space-y-3">${gnTimeBar()}${showCard ? card(myFilm, 'Your film', 'bg-gradient-to-br from-purple-500/15 to-blue-500/10 ring-white/10') : ''}${i.phase === 'clue' || i.phase === 'vote' ? '<div class="text-center text-xs text-white/40">One of you has a different film, and nobody knows who. Maybe it is you!</div>' : ''}${body}</div>`;
+  const showCard = phase !== 'reveal' && (phase !== 'guess' || me !== i.imp);
+  const label = { clue: 'Write your clue', discuss: 'Discuss', vote: 'Vote', result: 'Result', guess: 'Last guess', reveal: 'Game over' }[phase] || '';
+  return `<div class="mx-auto max-w-2xl space-y-3">${gnTimeBar()}<div class="text-center text-xs uppercase tracking-[0.16em] text-white/45">${phase === 'reveal' ? 'Game over' : `Cycle ${i.cycle || 1}/${GI_MAX_CYCLES} · ${label}`}</div>${spectate}${showCard && iAmIn ? card(myFilm, 'Your film', 'bg-gradient-to-br from-purple-500/15 to-blue-500/10 ring-white/10') : ''}${phase === 'clue' && iAmIn ? '<div class="text-center text-xs text-white/40">One of you has a different film, and nobody knows who. Maybe it is you!</div>' : ''}${body}</div>`;
 }
-function giSubmitClue() { const el = document.getElementById('gnClueInput'); const t = el ? el.value.trim() : ''; if (!t) return; el.value = ''; gnDo('clue', { text: t }); }
+function giSubmitClue() { const el = document.getElementById('gnClueInput'); const t = el ? el.value.trim() : ''; if (!t) return; gnDo('clue', { text: t }); }
 
 // ---------- chat
+// Who's the Impostor?: nobody talks while the clues are written, and players who were voted out (or joined late) can watch but not talk
+function gnImpMuted(u) {
+  const st = GN.st; if (!st || st.phase !== 'play' || st.game !== 'imp' || !st.i || st.i.phase === 'reveal') return false;
+  return st.i.phase === 'clue' || !(st.i.alive || []).includes(u);
+}
 function gnRenderChatInput() {
   const el = document.getElementById('gnChatInput'); if (!el) return;
   const st = GN.st, d = st && st.phase === 'play' && st.game === 'draw' ? st.d : null, me = gnMeId();
   const drawing = d && d.phase === 'draw' && d.drawer === me;
-  el.disabled = !!drawing;
+  const muted = gnImpMuted(me);
+  el.disabled = !!drawing || muted;
+  if (muted) { el.placeholder = st.i.phase === 'clue' && (st.i.alive || []).includes(me) ? 'Chat opens when the talking starts' : 'You can watch, but not talk, for now'; return; }
   const box = document.getElementById('gnChatBox'); if (box) { box.classList.toggle('h-[30vh]', !drawing); box.classList.toggle('h-[18vh]', !!drawing); }
   el.placeholder = drawing ? 'You are drawing: no typing the answer!' : d && d.phase === 'draw' && d.guessed[me] == null ? 'Type your guess here…' : 'Chat with the room';
 }
@@ -1280,6 +1372,7 @@ function gnSubmitChat(e) {
   const now = Date.now(); if (GN.lastChat && now - GN.lastChat < 400) return; GN.lastChat = now;
   el.value = '';
   const st = GN.st;
+  if (gnImpMuted(gnMeId())) { el.value = t; return; }
   if (st && st.phase === 'play' && st.game === 'draw') gnSend({ t: 'guess', text: t });   // the host checks guesses and shows the wrong ones
   else gnSend({ t: 'chat', text: t });
 }
