@@ -15,7 +15,7 @@ const GN = {
   code: null, ch: null, me: null, keys: null, st: null, sec: null, mine: {}, members: [], feed: [], strokes: [], strokesKey: '', out: [],
   tick: 0, flushT: 0, beatT: 0, tool: { c: '#111111', w: 7, erase: false }, cur: null, rcur: null, canvas: null, ctx: null, wrap: null,
   joinCode: '', pub: {}, aes: {}, valid: {}, vq: {}, lastN: {}, seq: 0, goneSince: {}, awaySince: {}, syncTok: 0, sendQ: Promise.resolve(),
-  myFib: null, lastChat: 0, askT: [], stageKey: '', lost: {}, pend: {}, dq: { next: 1 }, dqOut: 0, dheld: [], snapHeld: null
+  myFib: null, lastChat: 0, askT: [], stageKey: '', lost: {}, pend: {}, dq: { next: 1 }, dqOut: 0, dheld: [], snapHeld: null, heard: {}, dks: {}
 };
 const GN_ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const GN_COLORS = ['#111111', '#ffffff', '#9ca3af', '#ef4444', '#f97316', '#facc15', '#22c55e', '#06b6d4', '#3b82f6', '#a855f7', '#ec4899', '#92400e'];
@@ -60,9 +60,13 @@ function gnLeft(st) { return Math.max(0, Math.ceil(((st || GN.st || {}).deadline
 function gnCompact(m) { return { id: m.id, title: m.title, year: m.year, poster: m.poster, genres: (m.genres || []).filter(g => !/^(Trending|Cinema|Series|Movie)$/i.test(g)).slice(0, 3) }; }
 
 // ---------- presence: who is here, who can host
-function gnHere(u) { if (gnMember(u)) return true; const g = GN.goneSince[u]; return !!(g && Date.now() - g < GN_GRACE_GONE); }
-function gnHereIds() { const ids = new Set(GN.members.map(m => m.id)); Object.keys(GN.goneSince).forEach(u => { if (gnHere(u)) ids.add(u); }); return [...ids].filter(u => !GN.st || !GN.st.joined || GN.st.joined.includes(u)); }
-function gnCanHost(u) { if (!gnHere(u)) return false; if (GN.lost[u] && Date.now() - GN.lost[u] < 30000 && !(u === gnMeId() && GN.st)) return false; const a = GN.awaySince[u]; return !(a && Date.now() - a > GN_GRACE_AWAY); }
+// "who is here" comes from presence, but presence can arrive late or not at all while the game messages themselves flow fine.
+// So a player we have just heard from (a signed message in the last 10 s) counts as here too, until presence says they left.
+const gnHeardWithin = (u, ms) => { if (u && u === gnMeId()) return true; const h = GN.heard[u]; return !!(h && Date.now() - h < ms); };   // we are always "heard" by ourselves: this code is running
+function gnHere(u) { if (gnMember(u)) return true; const g = GN.goneSince[u]; if (g) return Date.now() - g < GN_GRACE_GONE; return gnHeardWithin(u, 10000); }
+function gnHereIds() { const ids = new Set(GN.members.map(m => m.id)); Object.keys(GN.goneSince).concat(Object.keys(GN.heard)).forEach(u => { if (gnHere(u)) ids.add(u); }); return [...ids].filter(u => !GN.st || !GN.st.joined || GN.st.joined.includes(u)); }
+// a host whose screen is off but who is still sending (a desktop tab in the background) stays host; only a host that goes silent hands over
+function gnCanHost(u) { if (!gnHere(u)) return false; if (GN.lost[u] && Date.now() - GN.lost[u] < 30000 && !(u === gnMeId() && GN.st)) return false; const a = GN.awaySince[u]; return !(a && Date.now() - a > GN_GRACE_AWAY && !gnHeardWithin(u, 5000)); }
 function gnHostId() {
   const st = GN.st; if (!st) return null;
   if (st.host && gnCanHost(st.host)) return st.host;
@@ -124,8 +128,8 @@ async function gnTrack() {
 }
 async function gnAesWith(u) {
   if (GN.aes[u]) return GN.aes[u];
-  const m = gnMember(u); if (!m || !m.dk) return null;
-  const pk = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: m.dk.x, y: m.dk.y, ext: true }, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const m = gnMember(u), dk = GN.dks[u] || (m && m.dk); if (!dk) return null;
+  const pk = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: dk.x, y: dk.y, ext: true }, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
   const k = await crypto.subtle.deriveKey({ name: 'ECDH', public: pk }, GN.keys.dhPriv, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   GN.aes[u] = k; return k;
 }
@@ -137,16 +141,29 @@ function gnSend(obj) {
   const d = JSON.stringify(obj), ch = GN.ch, from = GN.me.id;
   GN.sendQ = GN.sendQ.then(async () => {
     const sig = await crypto.subtle.sign(gnSigAlg, GN.keys.sigPriv, gnEnc(d));
-    ch.send({ type: 'broadcast', event: 'g', payload: { f: from, d, s: b64(sig) } });
+    // the sender's public keys ride along: the id is a hash of the signing key, so a receiver can check "this key belongs to this id" and then the signature,
+    // without waiting for the sender's presence to arrive (it can be seconds late, and until then every message of that player used to be ignored)
+    ch.send({ type: 'broadcast', event: 'g', payload: { f: from, d, s: b64(sig), k: { sk: GN.me.sk, dk: GN.me.dk } } });
   }).catch(() => {});
   gnHandle(obj, from);
+}
+const gnKeyOk = k => k && typeof k.x === 'string' && typeof k.y === 'string' && k.x.length < 100 && k.y.length < 100;
+async function gnLearnKey(f, kk) {
+  if (!kk || !gnKeyOk(kk.sk)) return null;
+  try {
+    if ((await gnIdOf(kk.sk)) !== f) return null;
+    const k = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: kk.sk.x, y: kk.sk.y, ext: true }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    GN.pub[f] = k; if (gnKeyOk(kk.dk) && !GN.dks[f]) GN.dks[f] = { x: kk.dk.x, y: kk.dk.y };
+    return k;
+  } catch (e) { return null; }
 }
 function gnRecv(m) {
   const pl = m && m.payload; if (!pl || typeof pl.d !== 'string' || typeof pl.s !== 'string' || !GN_ID_RE.test(pl.f || '') || pl.d.length > 200000) return;
   const f = pl.f;
   GN.vq[f] = (GN.vq[f] || Promise.resolve()).then(async () => {
-    const k = GN.pub[f]; if (!k) { gnHold(f, m); return; }      // not (yet) a known, verified player: keep it a few seconds, its sender's presence may just not have reached us yet
+    const k = GN.pub[f] || await gnLearnKey(f, pl.k); if (!k) { gnHold(f, m); return; }      // key unknown and not proven by the message itself: keep it a few seconds
     if (!(await crypto.subtle.verify(gnSigAlg, k, unb64(pl.s), gnEnc(pl.d)))) return;
+    GN.heard[f] = Date.now();
     let obj; try { obj = JSON.parse(pl.d); } catch (e) { return; }
     if (!obj || typeof obj.n !== 'number' || obj.n <= (GN.lastN[f] || 0)) return;   // replayed or out of order
     GN.lastN[f] = obj.n;
@@ -195,7 +212,12 @@ function gnHandle(p, from) {
       if (from === me) break;
       // the host itself asking for the game means its page reloaded and lost it: the next player takes over and sends it back
       if (GN.st && from === host) { GN.lost[from] = Date.now(); if (gnIsHost()) gnTakeOver(); }
-      if (gnIsHost()) gnWelcome(from);
+      if (gnIsHost()) {
+        // a newcomer is let in as soon as the host hears from them, not only when their presence shows up
+        const st = GN.st, joined = st && st.joined;
+        if (joined && !joined.includes(from) && joined.length < GN_MAX && !GN.members.some(m => m.id === from)) gnUpdate(s => { s.joined.push(from); s.names = s.names || {}; s.names[from] = gnCleanName(p.nm) || 'Player'; });
+        gnWelcome(from);
+      }
       break;
     case 'st': {
       if (from === me || !p.st || typeof p.st !== 'object') break;
@@ -344,7 +366,7 @@ async function gnJoin(code, create) {
   try { await gnInitKeys(); } catch (e) { showToast("This browser can't join game rooms. Try an up-to-date Chrome or Safari."); return; }
   if (GN.ch) gnLeave(true);
   const me = GN.me; me.name = gnSavedName(); me.ts = 0;
-  Object.assign(GN, { code, members: [], feed: [], strokes: [], strokesKey: '', out: [], sec: null, mine: {}, myFib: null, lastN: {}, vq: {}, goneSince: {}, awaySince: {}, lost: {}, pend: {}, dq: { next: 1 }, dqOut: 0, dheld: [], snapHeld: null, stageKey: '' });
+  Object.assign(GN, { code, members: [], feed: [], strokes: [], strokesKey: '', out: [], sec: null, mine: {}, myFib: null, lastN: {}, vq: {}, goneSince: {}, awaySince: {}, lost: {}, pend: {}, dq: { next: 1 }, dqOut: 0, dheld: [], snapHeld: null, heard: {}, dks: {}, stageKey: '' });
   GN.st = create ? gnLobbyState() : null;
   history.replaceState(null, '', '?game=' + code);
   gnConnect(code, create);
@@ -383,7 +405,7 @@ function gnConnect(code, create) {
 // ask the host for the game a few times (the host may not have seen us arrive yet); an empty room becomes ours
 function gnAskState() {
   GN.askT.forEach(clearTimeout);
-  GN.askT = [0, 1500, 4000, 8000].map(ms => setTimeout(() => { if (!GN.st && GN.ch) gnSend({ t: 'req' }); }, ms));
+  GN.askT = [0, 1000, 2500, 5000, 8000].map(ms => setTimeout(() => { if (!GN.st && GN.ch) gnSend({ t: 'req', nm: GN.me.name }); }, ms));
   GN.askT.push(setTimeout(() => {
     if (GN.st || !GN.ch) return;
     if (GN.members.every(m => m.id === gnMeId())) { GN.st = gnLobbyState(); gnSys('Nobody else is here yet, so you are the host.'); gnRender(true); }
@@ -404,7 +426,7 @@ async function gnSyncMembers() {
   }
   if (tok !== GN.syncTok) return;
   const now = Date.now(), before = new Set(GN.members.map(m => m.id)), after = new Set(out.map(m => m.id));
-  before.forEach(u => { if (!after.has(u)) GN.goneSince[u] = now; });
+  before.forEach(u => { if (!after.has(u)) { GN.goneSince[u] = now; delete GN.heard[u]; } });
   out.forEach(m => { delete GN.goneSince[m.id]; if (m.away) GN.awaySince[m.id] = GN.awaySince[m.id] || now; else delete GN.awaySince[m.id]; });
   GN.members = out.sort((x, y) => (x.ts - y.ts) || x.id.localeCompare(y.id));
   gnReplayHeld();
@@ -455,7 +477,8 @@ function gnAfterState() {
   GN.lastMark = mark;
   const key = st.phase === 'play' && st.game === 'draw' && st.d ? gdKey(st) : '';
   if (key !== GN.strokesKey) { GN.strokes = []; GN.rcur = null; GN.cur = null; GN.strokesKey = key; GN.dq = { next: 1 }; GN.dqOut = 0; GN.out = []; gnRedraw(); gnDrainHeld(); }
-  gnRenderPlayers(); gnRenderTop(); gnRenderStage(); gnRenderChatInput();
+  // each part on its own: if one of them throws, the others still update and the stage is rebuilt shortly after (an error used to be swallowed and leave the old screen up)
+  [gnRenderPlayers, gnRenderTop, gnRenderStage, gnRenderChatInput].forEach(f => { try { f(); } catch (e) { GN.stageKey = ''; try { console.warn('game screen', e); } catch (x) {} setTimeout(() => { try { gnRenderStage(true); } catch (y) {} }, 400); } });
 }
 function gnSys(text, ok) { gnFeedAdd({ k: ok ? 'ok' : 'sys', text }); }
 function gnBroadcastSys(text, ok) { gnSend({ t: 'sys', text, ok: !!ok }); }
@@ -528,6 +551,8 @@ function gnTick() {
     const drawing = st.phase === 'play' && st.game === 'draw' && st.d && st.d.phase === 'draw';
     if (drawing && l <= 10 && l > 0 && l !== GN.lastTick) { GN.lastTick = l; gnSound('tick'); }
   }
+  // a player who has heard nothing from the host for 9 s asks for the game again (repairs a screen that fell behind, instead of waiting for the next change)
+  if (st && !gnIsHost() && GN.ch && Date.now() - (GN.askAt || 0) > 8000 && !gnHeardWithin(st.host, 9000)) { GN.askAt = Date.now(); gnSend({ t: 'req', nm: GN.me.name }); }
   if (!st || !gnIsHost()) return;
   if (st.host !== gnMeId()) { gnTakeOver(); return; }
   if (st.phase !== 'play') return;
@@ -752,7 +777,7 @@ function gnDrawIn(b) {
   const st = GN.st, d = st && st.phase === 'play' && st.game === 'draw' ? st.d : null, now = Date.now();
   if (!d || b.key !== GN.strokesKey) {      // the screen for this turn has not reached us yet: keep the batch and use it the moment it does
     GN.dheld = GN.dheld.filter(x => now - x.t < 20000).slice(-80); GN.dheld.push(b);
-    if (!GN.heldT) GN.heldT = setTimeout(() => { GN.heldT = 0; if (GN.ch && !gnIsHost() && GN.dheld.some(x => Date.now() - x.t < 20000 && x.key !== GN.strokesKey)) gnSend({ t: 'req' }); }, 1500);   // still behind after 1.5 s: ask the host for the game again
+    if (!GN.heldT) GN.heldT = setTimeout(() => { GN.heldT = 0; if (GN.ch && !gnIsHost() && GN.dheld.some(x => Date.now() - x.t < 20000 && x.key !== GN.strokesKey)) gnSend({ t: 'req', nm: GN.me.name }); }, 1500);   // still behind after 1.5 s: ask the host for the game again
     return;
   }
   if (d.drawer !== b.from) return;
