@@ -33,6 +33,7 @@ const GN_GAMES = {
 // ---------- small helpers
 const gnNorm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '');
 const gnRand = n => Math.floor(Math.random() * n);
+const gnRandSecure = n => { try { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; } catch (e) { return gnRand(n); } };
 function gnShuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = gnRand(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 const b64 = buf => { const b = new Uint8Array(buf); let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s); };
 const unb64 = s => Uint8Array.from(atob(String(s || '')), c => c.charCodeAt(0));
@@ -992,7 +993,10 @@ function giNew(st) {
     B = sims.find(x => giPopular(x) && gnNorm(x.title) !== gnNorm(A.title)) || null;      // the impostor's film is well known too
   }
   if (!A || !B) { gnEnd(st); return; }
-  const here = gnHereIds(), imp = here[gnRand(here.length)];
+  // the impostor is picked at random, and nobody is picked twice until everyone here has had a turn (so it is never the same person game after game)
+  const here = gnHereIds(); GN.impHist = (GN.impHist || []).filter(u => here.includes(u));
+  let eligible = here.filter(u => !GN.impHist.includes(u)); if (!eligible.length) { const last = GN.impHist[GN.impHist.length - 1]; GN.impHist = []; eligible = here.filter(u => u !== last); if (!eligible.length) eligible = here.slice(); }
+  const imp = eligible[gnRandSecure(eligible.length)];
   i.tries = (i.tries || 0) + 1; i.used.push(A.id);
   Object.assign(i, { cycle: 1, players: here.slice(), alive: here.slice(), out: [], clues: [], votes: {}, voters: [], submitted: {}, ready: {}, tally: null, skips: 0, ejected: null, guessOpts: null, imp: null, result: null, gain: {}, phase: 'clue' });
   GN.sec = GN.sec || {}; GN.sec.imp = { k: giKey(st), A: gnCompact(A), B: gnCompact(B), imp, guess: null, pend: {} };
@@ -1070,7 +1074,7 @@ function giReveal(st, o) {
     (i.voters || []).filter(u => i.votes[u] === s.imp && here(u)).forEach(u => add(u, 50));      // a bonus for those who voted for the impostor
     if (s.guess === s.A.id) add(s.imp, 150);
   } else add(s.imp, 300);
-  i.imp = s.imp;
+  i.imp = s.imp; GN.impHist = (GN.impHist || []).concat(s.imp);
   i.result = { A: s.A, B: s.B, imp: s.imp, won: o.left ? 'left' : o.won, why: String(o.why || '').slice(0, 120), guessed: o.won === 'crew' ? s.guess === s.A.id : null, guessMade: !!s.guess };
   i.phase = 'reveal'; gnDeadline(st, 14);
 }

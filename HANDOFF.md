@@ -1,4 +1,4 @@
-# ðŸŽ¬ WatchVibe â€” Project Handoff
+﻿# Ã°Å¸Å½Â¬ WatchVibe Ã¢â‚¬â€ Project Handoff
 
 > Read this file (and `memory/HANDOFF.md` for product/stack background) at the start of every session.
 
@@ -7,11 +7,11 @@
 | | |
 | :-- | :-- |
 | Product | Movie/TV discovery PWA with "vibe" ratings |
-| Live | https://watchvibe-b92.pages.dev/ (Cloudflare Pages â€” the only hosting target) |
+| Live | https://watchvibe-b92.pages.dev/ (Cloudflare Pages Ã¢â‚¬â€ the only hosting target) |
 | Repo | https://github.com/DebarshiDas007/watchvibe (`main`) |
 | Root | `D:\watchvibe` |
 | Shipped app | `web_live_build/index.html` (single-file SPA/PWA) |
-| Flutter port | `lib/` â€” **experimental, not buildable yet** (platform folders are stubs, no tests, `dart:io` blocks web). Treat as a prototype. |
+| Flutter port | `lib/` Ã¢â‚¬â€ **experimental, not buildable yet** (platform folders are stubs, no tests, `dart:io` blocks web). Treat as a prototype. |
 
 ## 2. Architecture
 
@@ -74,7 +74,7 @@ Still open:
 
 - Admin Studio analytics are local-only (localStorage); only the user list comes from Supabase (`profiles`, admin-only via RLS).
 - Watchlist cloud merge is union-only (removals on one device don't propagate).
-- `index.html` is ~5k lines of inline JS/CSS; split into modules with a build step when practical. Many `innerHTML` templates still interpolate TMDB strings â€” use `esc()` for any new/changed template.
+- `index.html` is ~5k lines of inline JS/CSS; split into modules with a build step when practical. Many `innerHTML` templates still interpolate TMDB strings Ã¢â‚¬â€ use `esc()` for any new/changed template.
 - Flutter port: finish or delete.
 - Add real PWA icons (manifest currently points to Unsplash photos).
 
@@ -812,3 +812,7 @@ A player's messages were ignored until their presence (the who-is-here list) arr
 
 ## v185 - Who's the Impostor? rebuilt Among Us style
 One secret impostor gets a similar film. Cycle: everyone writes a clue at the same time (clues stay with the host until the talking starts) -> all clues shown, chat open, 'I am ready to vote' -> vote (a player or Skip, final once cast; everyone sees who has voted, and who voted for whom once you have voted) -> result (most votes is out; tie or skips = nobody). Impostor out = crew wins (the impostor gets one guess at the real film, +150). Crew member out = removed (watches, cannot talk or vote), next cycle with new clues. Impostor wins with 2 players left or after 4 cycles (+300). Crew +100, correct voters +50. Lobby settings: games 1-4, clue time, talk time. gnCleanState validates the new fields; chat is closed while clues are written and for players voted out. games.js?v=14, cache v185. Tested live with 5 tabs: wrong vote, then right vote, guess, game over, scores.
+
+## v186 - Impostor is random every time
+The impostor is picked with the browser's secure random generator, and nobody is picked again until everyone present has had a turn (GN.impHist, host side). games.js?v=16, cache v187 (the same person is never picked twice in a row, even when the turns start over).
+
