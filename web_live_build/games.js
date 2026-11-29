@@ -15,7 +15,7 @@ const GN = {
   code: null, ch: null, me: null, keys: null, st: null, sec: null, mine: {}, members: [], feed: [], strokes: [], strokesKey: '', out: [],
   tick: 0, flushT: 0, beatT: 0, tool: { c: '#111111', w: 7, erase: false }, cur: null, rcur: null, canvas: null, ctx: null, wrap: null,
   joinCode: '', pub: {}, aes: {}, valid: {}, vq: {}, lastN: {}, seq: 0, goneSince: {}, awaySince: {}, syncTok: 0, sendQ: Promise.resolve(),
-  myFib: null, lastChat: 0, askT: [], stageKey: '', lost: {}
+  myFib: null, lastChat: 0, askT: [], stageKey: '', lost: {}, pend: {}
 };
 const GN_ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const GN_COLORS = ['#111111', '#ffffff', '#9ca3af', '#ef4444', '#f97316', '#facc15', '#22c55e', '#06b6d4', '#3b82f6', '#a855f7', '#ec4899', '#92400e'];
@@ -145,13 +145,27 @@ function gnRecv(m) {
   const pl = m && m.payload; if (!pl || typeof pl.d !== 'string' || typeof pl.s !== 'string' || !GN_ID_RE.test(pl.f || '') || pl.d.length > 200000) return;
   const f = pl.f;
   GN.vq[f] = (GN.vq[f] || Promise.resolve()).then(async () => {
-    const k = GN.pub[f]; if (!k) return;                       // not (yet) a known, verified player: ignore
+    const k = GN.pub[f]; if (!k) { gnHold(f, m); return; }      // not (yet) a known, verified player: keep it a few seconds, its sender's presence may just not have reached us yet
     if (!(await crypto.subtle.verify(gnSigAlg, k, unb64(pl.s), gnEnc(pl.d)))) return;
     let obj; try { obj = JSON.parse(pl.d); } catch (e) { return; }
     if (!obj || typeof obj.n !== 'number' || obj.n <= (GN.lastN[f] || 0)) return;   // replayed or out of order
     GN.lastN[f] = obj.n;
     gnHandle(obj, f);
   }).catch(() => {});
+}
+// A message can arrive before the sender's presence does (a player who just joined, the host's reply to a newcomer).
+// It used to be dropped and only repaired by a retry seconds later, which is what made big lobbies feel slow and out of step.
+// Now it is held briefly and checked and used the moment the sender is known. Nothing is trusted before its signature is verified.
+function gnHold(f, m) {
+  const keys = Object.keys(GN.pend); if (!GN.pend[f] && keys.length >= 30) return;
+  const list = GN.pend[f] = (GN.pend[f] || []).filter(x => Date.now() - x.t < 15000); list.push({ m, t: Date.now() }); if (list.length > 30) list.shift();
+}
+function gnReplayHeld() {
+  const now = Date.now();
+  Object.keys(GN.pend).forEach(f => {
+    const list = GN.pend[f].filter(x => now - x.t < 15000);
+    if (GN.pub[f]) { delete GN.pend[f]; list.forEach(x => gnRecv(x.m)); } else if (list.length) GN.pend[f] = list; else delete GN.pend[f];
+  });
 }
 async function gnSendSecret(u, data) {
   if (!GN.me) return;
@@ -193,6 +207,8 @@ function gnHandle(p, from) {
       if (!ok) break;
       if (cur && !p.to && (p.st.v || 0) < (cur.v || 0)) break;
       if (cur && !p.to && (p.st.v || 0) === (cur.v || 0) && !p.hb) break;
+      // the host's regular "still here" copy of a game we already have: only re-sync the clock, do not rebuild the screen (that made menus close and the page flicker every few seconds)
+      if (cur && !p.to && p.hb && (p.st.v || 0) === (cur.v || 0) && cur.host === p.st.host) { cur.deadline = p.st.leftMs != null ? Date.now() + Math.min(600000, Math.max(0, Number(p.st.leftMs) || 0)) : null; break; }
       const st = p.st; if (!gnCleanState(st)) break;
       st.deadline = st.leftMs != null ? Date.now() + Math.min(600000, Math.max(0, Number(st.leftMs) || 0)) : null; delete st.leftMs;
       GN.st = st; gnAfterState(); break;
@@ -313,13 +329,13 @@ async function gnJoin(code, create) {
   try { await gnInitKeys(); } catch (e) { showToast("This browser can't join game rooms. Try an up-to-date Chrome or Safari."); return; }
   if (GN.ch) gnLeave(true);
   const me = GN.me; me.name = gnSavedName(); me.ts = 0;
-  Object.assign(GN, { code, members: [], feed: [], strokes: [], strokesKey: '', out: [], sec: null, mine: {}, myFib: null, lastN: {}, vq: {}, goneSince: {}, awaySince: {}, lost: {}, stageKey: '' });
+  Object.assign(GN, { code, members: [], feed: [], strokes: [], strokesKey: '', out: [], sec: null, mine: {}, myFib: null, lastN: {}, vq: {}, goneSince: {}, awaySince: {}, lost: {}, pend: {}, stageKey: '' });
   GN.st = create ? gnLobbyState() : null;
   history.replaceState(null, '', '?game=' + code);
   gnConnect(code, create);
   clearInterval(GN.tick); GN.tick = setInterval(gnTick, 250);
   clearInterval(GN.flushT); GN.flushT = setInterval(gnFlush, 150);
-  clearInterval(GN.beatT); GN.beatT = setInterval(gnBeat, 5000);
+  clearInterval(GN.beatT); GN.beatT = setInterval(gnBeat, 3000);
   gnRender(true);
 }
 // the live connection: if it drops (a network blip, a sleeping phone), connect again and carry on from where we were
@@ -376,6 +392,7 @@ async function gnSyncMembers() {
   before.forEach(u => { if (!after.has(u)) GN.goneSince[u] = now; });
   out.forEach(m => { delete GN.goneSince[m.id]; if (m.away) GN.awaySince[m.id] = GN.awaySince[m.id] || now; else delete GN.awaySince[m.id]; });
   GN.members = out.sort((x, y) => (x.ts - y.ts) || x.id.localeCompare(y.id));
+  gnReplayHeld();
   gnMembersChanged();
 }
 function gnMembersChanged() {
@@ -390,7 +407,8 @@ function gnMembersChanged() {
   }
   if (st && st.joined && GN.members.length >= GN_MAX && !st.joined.includes(gnMeId()) && GN.members.some(m => m.id === gnMeId())) { showToast(`This room is full (${GN_MAX} players).`); closeGames(); return; }
   gnRenderPlayers(); gnRenderTop();
-  if (st && st.phase === 'lobby') gnRenderStage();
+  // the lobby screen only shows the player count and who the host is: rebuild it only when one of those changed (every join, leave and "away" flip used to rebuild it)
+  if (st && st.phase === 'lobby') { const sig = gnHereIds().length + ':' + gnHostId() + ':' + st.game; if (sig !== GN.lobbySig) { GN.lobbySig = sig; gnRenderStage(); } }
 }
 // tell the room when this screen goes off or on, but only when it really changed and never more than once every 3 s
 // (Supabase closes a connection that updates its presence too often)

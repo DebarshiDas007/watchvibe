@@ -800,3 +800,6 @@ Fixes:
 
 ## v180 - Game rooms stay connected in a background tab
 Switching to another browser tab dropped people from the room: browsers slow timers on hidden tabs, so the connection's heartbeat was late and the server closed it. The heartbeat now runs in a small worker (hb-worker.js, realtime worker:true), and games.js reconnects at once when the tab is shown again. games.js?v=9, cache v180.
+
+## v181 - Big game lobbies stay in step
+With many players, messages from a player whose presence had not reached us yet were dropped and only repaired by a retry seconds later, so screens ran at different speeds. games.js now holds such messages for up to 15 s and uses them (after the signature check) as soon as the sender is known; the host's 3-second repeat copy of an unchanged game only re-syncs the clock instead of rebuilding every screen; the lobby is rebuilt only when the player count, host or game changes. games.js?v=10, cache v181.
