@@ -15,7 +15,7 @@ const GN = {
   code: null, ch: null, me: null, keys: null, st: null, sec: null, mine: {}, members: [], feed: [], strokes: [], strokesKey: '', out: [],
   tick: 0, flushT: 0, beatT: 0, tool: { c: '#111111', w: 7, erase: false }, cur: null, rcur: null, canvas: null, ctx: null, wrap: null,
   joinCode: '', pub: {}, aes: {}, valid: {}, vq: {}, lastN: {}, seq: 0, goneSince: {}, awaySince: {}, syncTok: 0, sendQ: Promise.resolve(),
-  myFib: null, lastChat: 0, askT: [], stageKey: '', lost: {}, pend: {}, dq: { next: 1 }, dqOut: 0, dheld: [], snapHeld: null, heard: {}, dks: {}
+  myFib: null, lastChat: 0, askT: [], stageKey: '', lost: {}, pend: {}, dq: { next: 1 }, dqOut: 0, dheld: [], snapHeld: null, heard: {}, dks: {}, nameOv: {}
 };
 const GN_ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const GN_COLORS = ['#111111', '#ffffff', '#9ca3af', '#ef4444', '#f97316', '#facc15', '#22c55e', '#06b6d4', '#3b82f6', '#a855f7', '#ec4899', '#92400e'];
@@ -265,6 +265,11 @@ function gnHandle(p, from) {
       if (gnImpMuted(from)) break;
       gnFeedAdd({ k: 'chat', u: from, text }); break;
     }
+    case 'nm': {
+      const n = gnCleanName(p.name); if (!n || from === me) break;
+      GN.nameOv[from] = n; const m = gnMember(from); if (m && m.name !== n) { m.name = n; gnMembersChanged(); }
+      break;
+    }
     case 'sys': if (fromHost) gnFeedAdd({ k: p.ok ? 'ok' : 'sys', text: String(p.text || '').slice(0, 140) }); break;
     case 'note': if (fromHost && p.to === me) gnFeedAdd({ k: 'close', text: String(p.text || '').slice(0, 140) }); break;
     case 'sec': if (fromHost && p.to === me) { if (from === me) break; gnOpenSecret(p, from); } break;
@@ -371,6 +376,9 @@ function gnTakeName() {
 function gnRename() {
   const el = document.getElementById('gnRenameInput'); const v = gnCleanName(el && el.value); if (!v || !GN.me) return;
   GN.me.name = v; try { localStorage.setItem('gn_name', v); } catch (e) {}
+  // the new name goes out as a signed message at once; the presence copy follows within a few seconds (it is rate-limited) and is then the same
+  GN.nameOv[GN.me.id] = v; const mine = gnMember(GN.me.id); if (mine) { mine.name = v; gnMembersChanged(); }
+  if (GN.ch) gnSend({ t: 'nm', name: v });
   gnTrackSoon(); showToast('Name changed');
 }
 async function gnJoin(code, create) {
@@ -379,7 +387,7 @@ async function gnJoin(code, create) {
   try { await gnInitKeys(); } catch (e) { showToast("This browser can't join game rooms. Try an up-to-date Chrome or Safari."); return; }
   if (GN.ch) gnLeave(true);
   const me = GN.me; me.name = gnSavedName(); me.ts = 0;
-  Object.assign(GN, { code, members: [], feed: [], strokes: [], strokesKey: '', out: [], sec: null, mine: {}, myFib: null, lastN: {}, vq: {}, goneSince: {}, awaySince: {}, lost: {}, pend: {}, dq: { next: 1 }, dqOut: 0, dheld: [], snapHeld: null, heard: {}, dks: {}, stageKey: '' });
+  Object.assign(GN, { code, members: [], feed: [], strokes: [], strokesKey: '', out: [], sec: null, mine: {}, myFib: null, lastN: {}, vq: {}, goneSince: {}, awaySince: {}, lost: {}, pend: {}, dq: { next: 1 }, dqOut: 0, dheld: [], snapHeld: null, heard: {}, dks: {}, nameOv: {}, stageKey: '' });
   GN.st = create ? gnLobbyState() : null;
   history.replaceState(null, '', '?game=' + code);
   gnConnect(code, create);
@@ -431,11 +439,18 @@ function gnLeave(silent) {
   if (ch && window.supabaseClient) { try { window.supabaseClient.removeChannel(ch); } catch (e) {} }
   if (!silent) gnRender(true);
 }
+// a name announced by a signed message wins over an older presence copy, until presence catches up
+function gnNameFromPresence(key, raw) {
+  const p = gnCleanName(raw) || 'Player', ov = GN.nameOv[key];
+  if (!ov) return p;
+  if (ov === p) { delete GN.nameOv[key]; return p; }
+  return ov;
+}
 async function gnSyncMembers() {
   if (!GN.ch) return;
   const tok = ++GN.syncTok, state = GN.ch.presenceState(), out = [];
   for (const [key, metas] of Object.entries(state)) {
-    for (const m of metas || []) { if (await gnValidMeta(key, m)) { out.push({ id: key, name: gnCleanName(m.name) || 'Player', ts: Number(m.ts) || 0, away: !!m.away, dk: m.dk, color: gnColorOf(key) }); break; } }
+    for (const m of metas || []) { if (await gnValidMeta(key, m)) { out.push({ id: key, name: gnNameFromPresence(key, m.name), ts: Number(m.ts) || 0, away: !!m.away, dk: m.dk, color: gnColorOf(key) }); break; } }
   }
   if (tok !== GN.syncTok) return;
   const now = Date.now(), before = new Set(GN.members.map(m => m.id)), after = new Set(out.map(m => m.id));

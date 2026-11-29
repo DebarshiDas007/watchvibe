@@ -816,3 +816,6 @@ One secret impostor gets a similar film. Cycle: everyone writes a clue at the sa
 ## v186 - Impostor is random every time
 The impostor is picked with the browser's secure random generator, and nobody is picked again until everyone present has had a turn (GN.impHist, host side). games.js?v=16, cache v187 (the same person is never picked twice in a row, even when the turns start over).
 
+
+## v188 - Instant rename in game rooms
+Full live test with 7 dummy players found one slow thing: a name change took 1-3 s because it only travelled through presence (rate-limited). It now also goes out as a signed 'nm' message (receivers show it at once; the presence copy catches up later). games.js?v=17, cache v188. Test results: lobby/game switch/settings/chat 40-55 ms; Fibber vote phase 107 ms after last plot, reveal 85 ms after last vote; Draw phase 45-70 ms, strokes identical incl. undo/clear and a mid-turn joiner; guess reveal ~165 ms; Impostor phases consistent on every screen (skip, tie, wrong ejection, impostor wins after 4 cycles, new impostor in game 2, crew win with wrong last guess).

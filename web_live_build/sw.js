@@ -1,4 +1,4 @@
-const CACHE_NAME = 'watchvibe-cache-v187';
+const CACHE_NAME = 'watchvibe-cache-v188';
 const STATIC_ASSETS = [
   './',
   './index.html',
