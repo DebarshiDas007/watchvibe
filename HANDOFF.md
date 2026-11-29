@@ -794,3 +794,6 @@ Fixes:
 
 ## v178 - Start-up speed
 - supabase.js is now deferred (no longer blocks the first draw; initSupabase runs on DOMContentLoaded). The 9 MB extra catalogue now starts only after the first draw (window.__painted). CSP allows Cloudflare Web Analytics (script-src static.cloudflareinsights.com, connect-src cloudflareinsights.com) so real-user load times show in the Cloudflare dashboard (Web Analytics). sw cache v178.
+
+## v179 - Smaller catalogue download
+- New scripts/compact_extra.mjs builds web_live_build/catalog_x.json (gitignored, built by deploy.py with a --check that every film expands back identical): drops id, region, vibeReality, vibeVotes and the TMDB URL prefixes when they can be rebuilt exactly. 9.10 MB -> 6.46 MB raw. index.html loads catalog_x.json and rebuilds with catExpand (keep in step with the script). catalog_extra.json stays the source all data scripts read and write. admin check now HEADs catalog_x.json. sw cache v179.

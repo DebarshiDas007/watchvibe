@@ -52,5 +52,8 @@
 /catalog_extra.json
   Cache-Control: public, max-age=31536000, immutable
 
+/catalog_x.json
+  Cache-Control: public, max-age=31536000, immutable
+
 /catalog_core.js
   Cache-Control: public, max-age=31536000, immutable

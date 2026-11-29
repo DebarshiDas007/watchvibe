@@ -2032,14 +2032,33 @@
         FRESH.day = d && d.day; FRESH.state = 'done';
       } catch (e) { FRESH.state = 'failed'; }
     }
+    // catalog_x.json is the small copy of catalog_extra.json (scripts/compact_extra.mjs, run by deploy.py): fields that can be rebuilt exactly
+    // (id, region, vibeReality, vibeVotes, the TMDB image address prefixes) are left out, and put back here. Keep the two in step.
+    function catExpand(j) {
+      if (Array.isArray(j)) return j;
+      const reg = (j && j.reg) || {}, P5 = 'https://image.tmdb.org/t/p/w500', B12 = 'https://image.tmdb.org/t/p/w1280', B7 = 'https://image.tmdb.org/t/p/w780';
+      const slug = s => String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+      const SEC = { must_watch: 'mind_blown', mind_blown: 'must_watch', fun_time: 'must_watch', emotional_damage: 'must_watch', hidden_gem: 'must_watch' };
+      const THI = { must_watch: 'fun_time', mind_blown: 'fun_time', fun_time: 'mind_blown', emotional_damage: 'mind_blown', hidden_gem: 'mind_blown' };
+      const d = (j && Array.isArray(j.d)) ? j.d : [];
+      for (const m of d) {
+        if (m.id === undefined) m.id = slug(m.title) + '-' + m.tmdbId;
+        if (m.region === undefined) m.region = reg[m.language];
+        if (m.po !== undefined) { m.poster = P5 + m.po; delete m.po; }
+        if (m.bd !== undefined) { m.backdrop = m.bd === 0 ? B7 + String(m.poster || '').slice(P5.length) : B12 + m.bd; delete m.bd; }
+        if (m.vibeReality === undefined) { const r = m.rating; m.vibeReality = `Audiences describe ${m.title} as ${r >= 8 ? 'an exceptional' : r >= 7 ? 'a well-loved' : r >= 6 ? 'an enjoyable' : 'a divisive'} ${(m.genres || [])[0]} experience${r >= 7 ? ' with verified cinematic quality' : ''}.`; }
+        if (m.vibeVotes === undefined) { const v = m.totalVotes || 0, k = m.dominantVibe; m.vibeVotes = { [k]: Math.round(v * 0.55), [SEC[k]]: Math.round(v * 0.30), [THI[k]]: Math.round(v * 0.15) }; }
+      }
+      return d;
+    }
     async function loadExtraCatalog() {
       if (CAT.state !== 'idle') return;
       CAT.state = 'loading';
       for (let attempt = 0; attempt < 3 && CAT.state === 'loading'; attempt++) {
         try {
-          const r = await fetch('catalog_extra.json?v=' + CAT.v);
+          const r = await fetch('catalog_x.json?v=' + CAT.v);
           if (!r.ok) throw new Error('catalogue ' + r.status);
-          CAT.added = catMerge(await r.json()); CAT.state = 'done';
+          CAT.added = catMerge(catExpand(await r.json())); CAT.state = 'done';
         } catch (e) { if (attempt === 2) CAT.state = 'failed'; else await new Promise(r => setTimeout(r, 1500 * (attempt + 1))); }
       }
       await loadFreshCatalog();

@@ -410,7 +410,7 @@
   }
 
   async function health() {
-    const checks = [['Home page', '/'], ['App file', '/sw.js'], ['Extra catalogue', '/catalog_extra.json', 'HEAD'], ['Featured today', '/api/featured?cc=IN'], ['Upcoming', '/api/upcoming?cc=IN'], ['Missing page returns 404', '/__no_such_page__', 'GET', 404]];
+    const checks = [['Home page', '/'], ['App file', '/sw.js'], ['Extra catalogue', '/catalog_x.json', 'HEAD'], ['Featured today', '/api/featured?cc=IN'], ['Upcoming', '/api/upcoming?cc=IN'], ['Missing page returns 404', '/__no_such_page__', 'GET', 404]];
     const out = await Promise.all(checks.map(async ([name, url, method, want]) => {
       const t0 = performance.now();
       try { const r = await fetch(url, { method: method || 'GET', cache: 'no-store' }); return { name, ok: r.status === (want || 200), code: r.status, ms: Math.round(performance.now() - t0) }; }

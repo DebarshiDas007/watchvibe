@@ -50,6 +50,12 @@ def deploy():
     if not node_cmd:
         print('[ERROR] node not found (needed to build the SEO pages).')
         sys.exit(1)
+    # The app downloads catalog_x.json, the small copy of catalog_extra.json; --check proves it expands back to the same films. A mismatch stops the deploy.
+    c = subprocess.run([node_cmd, os.path.join(repo_dir, 'scripts', 'compact_extra.mjs'), '--check'], cwd=repo_dir, text=True, encoding='utf-8', errors='replace', capture_output=True)
+    print((c.stdout or '').strip())
+    if c.returncode != 0:
+        print('[ERROR] compact_extra.mjs failed:\n' + (c.stderr or ''))
+        sys.exit(c.returncode)
     for script in ('build_seo.mjs', 'check_seo.mjs'):
         r = subprocess.run([node_cmd, os.path.join(repo_dir, 'scripts', script)], cwd=repo_dir, text=True, encoding='utf-8', errors='replace', capture_output=True)
         print((r.stdout or '').strip())
