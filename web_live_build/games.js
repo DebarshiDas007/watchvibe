@@ -404,6 +404,16 @@ function gnTrackSoon() {
   }, 1200);
 }
 document.addEventListener('visibilitychange', gnTrackSoon);
+// coming back to the tab: if the connection dropped while it was in the background, reconnect at once instead of waiting
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !GN.code) return;
+  if (!GN.ch) { gnConnect(GN.code, false); return; }
+  if (GN.ch.state && GN.ch.state !== 'joined' && GN.ch.state !== 'joining') {
+    const ch = GN.ch, code = GN.code; GN.ch = null;
+    try { window.supabaseClient.removeChannel(ch); } catch (e) {}
+    gnConnect(code, false);
+  }
+});
 
 function gnAfterState() {
   const st = GN.st; if (!st) return;

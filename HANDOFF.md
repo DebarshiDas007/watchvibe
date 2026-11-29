@@ -797,3 +797,6 @@ Fixes:
 
 ## v179 - Smaller catalogue download
 - New scripts/compact_extra.mjs builds web_live_build/catalog_x.json (gitignored, built by deploy.py with a --check that every film expands back identical): drops id, region, vibeReality, vibeVotes and the TMDB URL prefixes when they can be rebuilt exactly. 9.10 MB -> 6.46 MB raw. index.html loads catalog_x.json and rebuilds with catExpand (keep in step with the script). catalog_extra.json stays the source all data scripts read and write. admin check now HEADs catalog_x.json. sw cache v179.
+
+## v180 - Game rooms stay connected in a background tab
+Switching to another browser tab dropped people from the room: browsers slow timers on hidden tabs, so the connection's heartbeat was late and the server closed it. The heartbeat now runs in a small worker (hb-worker.js, realtime worker:true), and games.js reconnects at once when the tab is shown again. games.js?v=9, cache v180.
