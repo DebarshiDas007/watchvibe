@@ -1086,6 +1086,7 @@
       updateRegionUI();
       if (changed || opts.force) {
         if (typeof refreshAvailabilityUi === 'function') refreshAvailabilityUi();
+        try { pfSchedule(500); } catch (e) {}   // look up the titles on screen for the new country
         if (!opts.silent && typeof refreshViews === 'function') { if (source === 'ip' && typeof refreshViewsBg === 'function') refreshViewsBg({ feat: true }); else refreshViews(); }   // an automatic country guess must not make the page blink
       }
     }
@@ -2522,6 +2523,7 @@
     }
     function cachedWatchProviders(item) {
       const ref = tmdbRef(item); if (!ref) return {};
+      try { tmHydrate(item); } catch (e) {}
       const c = OTT.cache.get((ref.isTv ? 'tv:' : 'movie:') + ref.n);
       return c && c._p && c._p !== selectedCountry ? undefined : c;   // a one-country answer only counts for that country
     }
@@ -2694,8 +2696,112 @@
       warmTitle(mediaDatabase.find(x => x.id === id) || (window.DYNAMIC_MEDIA && window.DYNAMIC_MEDIA[id]));
     }
     ['mouseover', 'touchstart', 'focusin'].forEach(ev => document.addEventListener(ev, warmFromEvent, { passive: true }));
+
+    // ---- title_meta.json (rebuilt every day by scripts/build_title_meta.mjs): for every catalogue title, where it streams in India, its logo,
+    // age certificates and IMDb id. Loaded once after the first screen. A title it covers opens with everything known, however fast someone
+    // scrolls; titles it does not cover (search results, today's new releases, other countries) use the quiet lookups below.
+    var TM = { d: null, loading: false };   // var: tmHydrate may be reached before this line has run
+    function loadTitleMeta() {
+      if (TM.d || TM.loading) return; TM.loading = true;
+      fetch('/title_meta.json').then(r => (r.ok ? r.json() : null)).then(j => {
+        if (j && j.v === 1 && j.p && j.e && j.pv && /^[A-Z]{2}$/.test(j.cc || '')) { TM.d = j; try { pfSchedule(100); } catch (e) {} }
+      }).catch(() => {}).finally(() => { TM.loading = false; });
+    }
+    function tmHydrate(item) {
+      const d = TM && TM.d; if (!d || !item || selectedCountry !== d.cc) return;
+      const ref = tmdbRef(item); if (!ref) return;
+      const k = (ref.isTv ? 't' : 'm') + ref.n, key = (ref.isTv ? 'tv:' : 'movie:') + ref.n;
+      if (!(k in d.p) && !(k in d.e)) return;        // not covered: left to the quiet lookups (never "not available" from missing data)
+      const have = OTT.cache.get(key);
+      if (!have || (have._p && have._p !== d.cc)) {
+        const pk = d.p[k], out = {};
+        if (pk) {
+          const mk = a => (Array.isArray(a) ? a : []).map(id => { const v = d.pv[id]; return v ? { id: Number(id), name: v[0], logo: v[1] } : null; }).filter(Boolean);
+          out[d.cc] = { link: `https://www.themoviedb.org/${ref.isTv ? 'tv' : 'movie'}/${ref.n}/watch?locale=${d.cc}`, flatrate: mk(pk[0]), ads: mk(pk[1]), free: mk(pk[2]), rent: mk(pk[3]), buy: mk(pk[4]) };
+        }
+        Object.defineProperty(out, '_p', { value: d.cc });
+        OTT.cache.set(key, out);
+      }
+      const x = d.e[k];
+      if (x && !EXTRAS.cache.has(key)) EXTRAS.cache.set(key, { logo: x[0] && /^\/[\w.-]+$/.test(x[0]) ? 'https://image.tmdb.org/t/p/w500' + x[0] : null, certs: x[1] && typeof x[1] === 'object' ? x[1] : {}, imdbId: /^tt\d+$/.test(x[2] || '') ? x[2] : null, t: Date.now() });
+    }
+
+    // ---- Quiet background lookup for the titles on screen (and just off screen): where they stream in the viewer's country, their logo and age
+    // rating. The title window then opens with everything already known: no "checking" step, no title that pops in late. One small request per
+    // ~30 titles to our own /api/peek (cached at the edge). Skipped when the visitor has switched on Data Saver.
+    const PF = { seen: new Set(), q: [], active: 0, t: 0 };
+    function pfSchedule(ms) { clearTimeout(PF.t); PF.t = setTimeout(pfScan, ms == null ? 350 : ms); }
+    function pfScan() {
+      try {
+        const conn = navigator.connection; if (conn && conn.saveData) return;
+        if (document.hidden || typeof findItemById !== 'function') return;
+        try { loadTitleMeta(); } catch (e) {}
+        const cc = selectedCountry, vh = window.innerHeight || 800, vw = window.innerWidth || 400, list = [];
+        document.querySelectorAll('button[onclick^="openDetails("], .wvw-pc[data-id]').forEach(el => {
+          const r = el.getBoundingClientRect();
+          if (!r.width || r.bottom < -300 || r.top > vh + 2400 || r.right < -300 || r.left > vw + 700) return;
+          const id = (el.dataset && el.dataset.id) || ((/^openDetails\('([A-Za-z0-9_.:-]{1,100})'\)/.exec(el.getAttribute('onclick') || '') || [])[1]);
+          if (id) list.push({ id, d: Math.max(0, r.top) + Math.max(0, r.left) * 0.5 });
+        });
+        list.sort((a, b) => a.d - b.d);
+        // the waiting line is rebuilt on every scan, nearest title first: after a fast scroll the titles now on screen go before the ones scrolled past
+        const line = [];
+        for (const x of list.slice(0, 90)) {
+          const item = findItemById(x.id), ref = item && tmdbRef(item); if (!ref) continue;
+          const key = (ref.isTv ? 'tv:' : 'movie:') + ref.n; if (PF.seen.has(cc + '|' + key)) continue;
+          tmHydrate(item);       // covered by the daily title_meta.json: nothing to look up
+          const oc = OTT.cache.get(key);
+          if (oc && (!oc._p || oc._p === cc) && EXTRAS.cache.has(key)) { PF.seen.add(cc + '|' + key); continue; }
+          line.push({ key, id: (ref.isTv ? 't:' : 'm:') + ref.n + (item.language && /^[a-z]{2,3}$/.test(item.language) ? ':' + item.language : '') });
+        }
+        PF.q = line;
+        for (const x of list.slice(0, 10)) {          // the nearest titles' logos are already on the phone when their window opens
+          const it = findItemById(x.id), rf = it && tmdbRef(it); if (!rf) continue;
+          const key = (rf.isTv ? 'tv:' : 'movie:') + rf.n, ex = EXTRAS.cache.get(key);
+          if (ex && ex.logo && !EXTRAS.warm.has(key)) { EXTRAS.warm.add(key); preloadImage(ex.logo); }
+        }
+        for (let k = PF.active; k < 2; k++) pfPump();
+      } catch (e) {}
+    }
+    async function pfPump() {
+      if (PF.active >= 2 || !PF.q.length) return; PF.active++;
+      try {
+        while (PF.q.length) {
+          const cc = selectedCountry, batch = PF.q.splice(0, 30);
+          batch.forEach(b => PF.seen.add(cc + '|' + b.key));
+          let d = null;
+          try { const r = await fetchLimited('/api/peek?cc=' + encodeURIComponent(cc) + '&ids=' + batch.map(b => b.id).join(','), 12000); if (r.ok) d = await r.json(); } catch (e) {}
+          if (!d || d.error) { batch.forEach(b => PF.seen.delete(cc + '|' + b.key)); pfSchedule(4000); break; }   // failed: those are tried again in a few seconds
+          const mk = a => (Array.isArray(a) ? a : []).map(x => ({ id: x[0], name: x[1], logo: x[2] }));
+          const logos = [];
+          batch.forEach(b => {
+            const v = d[b.id]; if (!v || typeof v !== 'object') return;
+            const have = OTT.cache.get(b.key);
+            if (cc === selectedCountry && v.p && typeof v.p === 'object' && !(have && !have._p)) {
+              const out = {}, p = v.p;
+              if (p.flatrate || p.rent || p.buy || p.ads || p.free || p.link) out[cc] = { link: typeof p.link === 'string' ? p.link : null, flatrate: mk(p.flatrate), ads: mk(p.ads), free: mk(p.free), rent: mk(p.rent), buy: mk(p.buy) };
+              Object.defineProperty(out, '_p', { value: cc });
+              OTT.cache.set(b.key, out);
+            }
+            const e = v.ex;
+            if (e && typeof e === 'object' && !EXTRAS.cache.has(b.key)) {
+              const logo = typeof e.logo === 'string' && /^\/[\w.-]+$/.test(e.logo) ? 'https://image.tmdb.org/t/p/w500' + e.logo : null;
+              EXTRAS.cache.set(b.key, { logo, certs: e.certs && typeof e.certs === 'object' ? e.certs : {}, imdbId: typeof e.imdb === 'string' && /^tt\d+$/.test(e.imdb) ? e.imdb : null, t: Date.now() });
+              if (logo && logos.length < 10 && !EXTRAS.warm.has(b.key)) { EXTRAS.warm.add(b.key); logos.push(logo); }
+            }
+          });
+          extrasSaveSoon();
+          logos.forEach(u => preloadImage(u));      // the nearest titles' logos are already on the phone when their window opens
+          await new Promise(r => setTimeout(r, 100));
+        }
+      } finally { PF.active--; }
+    }
+    window.addEventListener('scroll', () => pfSchedule(300), { passive: true, capture: true });
+    window.addEventListener('load', () => pfSchedule(2500));
+    try { new MutationObserver(() => pfSchedule(600)).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
     async function getTitleExtras(item) {
       const ref = tmdbRef(item); if (!ref) return null;
+      try { tmHydrate(item); } catch (e) {}
       const key = (ref.isTv ? 'tv:' : 'movie:') + ref.n;
       if (EXTRAS.cache.has(key)) return EXTRAS.cache.get(key);
       if (EXTRAS.inflight.has(key)) return EXTRAS.inflight.get(key);
@@ -2744,6 +2850,7 @@
     // The title is shown once in its final look: the official logo when we already know it, the plain title when we know there is none,
     // and nothing for a moment (never the wrong font) while we ask. fillTitleExtras settles it within 0.7 s at the latest.
     function heroTitleInner(item) {
+      try { tmHydrate(item); } catch (e) {}
       const ex = EXTRAS.cache.get(extrasKeyOf(item));
       const name = esc(item.title);
       if (ex && ex.logo) return `<img src="${esc(ex.logo)}" alt="" decoding="async" class="${HERO_LOGO_CLS}"><span data-t class="sr-only">${name}</span>`;
@@ -7122,6 +7229,7 @@ window.DYNAMIC_ACTORS = window.DYNAMIC_ACTORS || {};
     function renderMovieDetailsModal(item) {
       const contentEl = document.getElementById('modalContent');
       if (!contentEl) return;
+      try { tmHydrate(item); } catch (e) {}
       // Re-render only the body when the same title is already open, so the trailer preview isn't interrupted
       if (contentEl.dataset.itemId === item.id && document.getElementById('detailBody')) {
         document.getElementById('detailBody').innerHTML = detailBodyHtml(item);
@@ -8672,7 +8780,7 @@ window.DYNAMIC_ACTORS = window.DYNAMIC_ACTORS || {};
     refreshViews();
     try { openFilmFromHash(); } catch (e) {}
     // the big catalogue (9 MB to read) starts only after the first screen has been drawn, so it cannot hold the first draw back
-    requestAnimationFrame(() => setTimeout(() => { window.__painted = true; (window.requestIdleCallback || (f => setTimeout(f, 300)))(loadExtraCatalog, { timeout: 2500 }); }, 0));
+    requestAnimationFrame(() => setTimeout(() => { window.__painted = true; (window.requestIdleCallback || (f => setTimeout(f, 300)))(loadExtraCatalog, { timeout: 2500 }); setTimeout(() => { try { loadTitleMeta(); } catch (e) {} }, 800); }, 0));
   </script>
   <script src="games.js?v=17" defer></script>
   <script src="hover-card.js?v=3" defer></script>

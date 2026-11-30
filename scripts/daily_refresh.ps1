@@ -24,7 +24,7 @@ $lock = Join-Path $logDir 'running.lock'
 if ((Test-Path $lock) -and (((Get-Date) - (Get-Item $lock).LastWriteTime).TotalHours -lt 2)) { Log 'another run is in progress, skipping'; exit 0 }
 Set-Content -Path $lock -Value (Get-Date).ToString('o')
 try {
-  $dirty = @(git status --porcelain | Where-Object { $_ -notmatch 'catalog_fresh\.json$' -and $_ -notmatch 'logs/' })
+  $dirty = @(git status --porcelain | Where-Object { $_ -notmatch 'catalog_fresh\.json$' -and $_ -notmatch 'title_meta\.json$' -and $_ -notmatch 'logs/' })
   if ($dirty.Count -gt 0) { Log ("skipped: {0} uncommitted change(s) in the project, will retry at the next trigger" -f $dirty.Count); exit 0 }
 
   $node = (Get-Command node -ErrorAction SilentlyContinue).Source
@@ -47,7 +47,7 @@ try {
   Log 'deploy ok'
   Set-Content -Path $stateFile -Value $today
 
-  git add web_live_build/catalog_fresh.json 2>&1 | Out-Null
+  git add web_live_build/catalog_fresh.json web_live_build/title_meta.json 2>&1 | Out-Null
   git commit -q -m "Daily data refresh $today`n`nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>" 2>&1 | Out-Null
   git push -q 2>&1 | Out-Null
   if ($LASTEXITCODE -ne 0) { Log 'note: git push failed (the site is deployed; the data commit stays local)' } else { Log 'committed and pushed' }

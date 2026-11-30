@@ -1,4 +1,4 @@
-const CACHE_NAME = 'watchvibe-cache-v189';
+const CACHE_NAME = 'watchvibe-cache-v192';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -110,7 +110,7 @@ self.addEventListener('fetch', (event) => {
 
   // B2. The daily data file and all stylesheets and scripts: always the newest from the network (versioned, long-cached files come straight from
   // the browser's own cache), the last saved copy only when offline. Serving a saved copy first is what once paired a new page with an old stylesheet.
-  if (url.pathname === '/catalog_fresh.json' || /\.(css|js)$/.test(url.pathname)) {
+  if (url.pathname === '/catalog_fresh.json' || url.pathname === '/title_meta.json' || /\.(css|js)$/.test(url.pathname)) {
     event.respondWith(
       fetch(req).then((networkRes) => {
         if (networkRes && networkRes.status === 200) {

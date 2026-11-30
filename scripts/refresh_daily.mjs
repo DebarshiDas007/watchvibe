@@ -158,3 +158,12 @@ console.log(`hoichoi titles: ${hoiOut.m.length} films, ${hoiOut.t.length} series
 fs.writeFileSync(OUT, JSON.stringify({ day: today, r, news, hoi: hoiOut }));
 console.log(`rated changes: ${Object.keys(r).length}, new releases kept: ${news.length} (+${added} today), failed lookups: ${failed}`);
 console.log('catalog_fresh.json is', (fs.statSync(OUT).size / 1024).toFixed(0), 'KB');
+
+// Then the where-to-watch / logo / age-rating file (title_meta.json) that makes the title window open instantly. It reads the new releases
+// written just above. A failure here never blocks the rest of the daily refresh: yesterday's file simply stays.
+try {
+  const { spawnSync } = await import('node:child_process');
+  const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+  const run = spawnSync(process.execPath, [path.join(here, 'build_title_meta.mjs')], { stdio: 'inherit' });
+  console.log('title_meta.json step finished with code', run.status);
+} catch (e) { console.log('title_meta.json step failed:', e.message); }
