@@ -2467,6 +2467,29 @@
       return TMX.m.get(x[1] + x[2]) || null;
     }
 
+    // One request to our own /api/title (cached at the edge) gives where a title streams in every country AND its logo, certificates and IMDb id.
+    // Asking TMDB directly from a phone is slow or blocked on some mobile networks, so that is only the fallback now, and every request has a time limit.
+    const TB = new Map();
+    function fetchLimited(url, ms) {
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms || 8000);
+      return fetch(url, { signal: ctl.signal }).finally(() => clearTimeout(t));
+    }
+    function titleBundle(item) {
+      const ref = tmdbRef(item); if (!ref) return Promise.resolve(null);
+      const key = (ref.isTv ? 't:' : 'm:') + ref.n;
+      if (TB.has(key)) return TB.get(key);
+      const lang = item.language && /^[a-z]{2,3}$/.test(item.language) ? '&lang=' + item.language : '';
+      const p = (async () => {
+        try {
+          const r = await fetchLimited('/api/title?id=' + key + lang, 9000);
+          if (!r.ok) return null;
+          const d = await r.json();
+          return d && d.prov && d.ex ? d : null;
+        } catch (e) { return null; }
+      })();
+      TB.set(key, p); p.then(v => { if (!v) TB.delete(key); });
+      return p;
+    }
     // Returns { CC: {link, flatrate:[{id,name,logo}], ads, free, rent, buy} } or null on failure. Cached for the session.
     async function getWatchProviders(item) {
       const ref = tmdbRef(item);
@@ -2476,7 +2499,15 @@
       if (OTT.inflight.has(key)) return OTT.inflight.get(key);
       const p = (async () => {
         try {
-          const res = await fetch(`${TMDB_BASE_URL}/${ref.isTv ? 'tv' : 'movie'}/${ref.n}/watch/providers?api_key=${getActiveTmdbKey()}`);
+          const b = await titleBundle(item);
+          if (b) {
+            const mk = a => (a || []).map(x => ({ id: x[0], name: x[1], logo: x[2] }));
+            const out = {};
+            for (const [cc, v] of Object.entries(b.prov)) out[cc] = { link: v.link || null, flatrate: mk(v.flatrate), ads: mk(v.ads), free: mk(v.free), rent: mk(v.rent), buy: mk(v.buy) };
+            OTT.cache.set(key, out);
+            return out;
+          }
+          const res = await fetchLimited(`${TMDB_BASE_URL}/${ref.isTv ? 'tv' : 'movie'}/${ref.n}/watch/providers?api_key=${getActiveTmdbKey()}`, 8000);
           if (!res.ok) return null;
           const d = await res.json();
           const pick = a => (a || []).map(x => ({ id: x.provider_id, name: x.provider_name, logo: x.logo_path || null }));
@@ -2670,8 +2701,14 @@
       if (EXTRAS.inflight.has(key)) return EXTRAS.inflight.get(key);
       const p = (async () => {
         try {
+          const b = await titleBundle(item);
+          if (b) {
+            const out = { logo: b.ex.logo && /^\/[\w.-]+$/.test(b.ex.logo) ? `https://image.tmdb.org/t/p/w500${b.ex.logo}` : null, certs: b.ex.certs && typeof b.ex.certs === 'object' ? b.ex.certs : {}, imdbId: typeof b.ex.imdb === 'string' && /^tt\d+$/.test(b.ex.imdb) ? b.ex.imdb : null, t: Date.now() };
+            EXTRAS.cache.set(key, out); extrasSaveSoon();
+            return out;
+          }
           const langs = ['en', 'null'].concat(item.language ? [item.language] : []).join(',');
-          const res = await fetch(`${TMDB_BASE_URL}/${ref.isTv ? 'tv' : 'movie'}/${ref.n}?api_key=${getActiveTmdbKey()}&append_to_response=images,${ref.isTv ? 'content_ratings' : 'release_dates'},external_ids&include_image_language=${encodeURIComponent(langs)}`);
+          const res = await fetchLimited(`${TMDB_BASE_URL}/${ref.isTv ? 'tv' : 'movie'}/${ref.n}?api_key=${getActiveTmdbKey()}&append_to_response=images,${ref.isTv ? 'content_ratings' : 'release_dates'},external_ids&include_image_language=${encodeURIComponent(langs)}`, 8000);
           if (!res.ok) return null;
           const d = await res.json();
           const logos = ((d.images && d.images.logos) || []).filter(l => l.file_path && !/\.svg$/i.test(l.file_path));

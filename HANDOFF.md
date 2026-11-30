@@ -819,3 +819,6 @@ The impostor is picked with the browser's secure random generator, and nobody is
 
 ## v188 - Instant rename in game rooms
 Full live test with 7 dummy players found one slow thing: a name change took 1-3 s because it only travelled through presence (rate-limited). It now also goes out as a signed 'nm' message (receivers show it at once; the presence copy catches up later). games.js?v=17, cache v188. Test results: lobby/game switch/settings/chat 40-55 ms; Fibber vote phase 107 ms after last plot, reveal 85 ms after last vote; Draw phase 45-70 ms, strokes identical incl. undo/clear and a mid-turn joiner; guess reveal ~165 ms; Impostor phases consistent on every screen (skip, tie, wrong ejection, impostor wins after 4 cycles, new impostor in game 2, crew win with wrong last guess).
+
+## v189 - Where to watch loads fast on phones
+Phones were stuck on 'Checking where to watch...': the page asked TMDB directly (providers, then logo/certificates), which is slow or blocked on some mobile networks. New Pages Function /api/title?id=m:123 returns providers for every country + logo + certificates + IMDb id in ONE request, cached at the edge for 6 h; index.html (titleBundle) uses it first, TMDB direct is only the fallback, and every request now has an 8-9 s limit so the window shows 'Could not check' with a retry instead of waiting forever. cache v189.
