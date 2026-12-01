@@ -63,6 +63,14 @@ def deploy():
             print('[ERROR] ' + script + ' failed:\n' + (r.stderr or ''))
             sys.exit(r.returncode)
 
+    # Minified copy of the site (dist/): smaller to download, faster to parse, and the code is no longer readable in the browser's developer tools.
+    d = subprocess.run([node_cmd, os.path.join(repo_dir, 'scripts', 'build_dist.mjs')], cwd=repo_dir, text=True, encoding='utf-8', errors='replace', capture_output=True)
+    print((d.stdout or '').strip())
+    if d.returncode != 0:
+        print('[ERROR] build_dist.mjs failed:\n' + (d.stderr or ''))
+        sys.exit(d.returncode)
+    build_dir = os.path.join(repo_dir, 'dist')
+
     # Load from .env if present
     api_token = os.environ.get('CLOUDFLARE_API_TOKEN')
     account_id = os.environ.get('CLOUDFLARE_ACCOUNT_ID')

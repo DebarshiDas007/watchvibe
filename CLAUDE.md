@@ -74,3 +74,5 @@ The user gives commands ONLY to the lead (the main session). The lead decides wh
 - Give every teammate a narrow brief: files, goal, "report only" where that applies, what done looks like.
 - Never let two teammates edit the same file. Tester and reviewer never edit. Never deploy without the deployer's checklist passing and the user having asked for the release.
 - Stop and shut down teammates when their task is finished.
+
+- (v194) deploy.py builds dist/ (minified copy of web_live_build/) and deploys that. Edit only web_live_build/. Local server for the real build: serve dist/.

@@ -2,6 +2,7 @@
 <html lang="en" data-wall="clean">
 <head>
   <meta charset="UTF-8">
+  <script>/* the front page is served straight from the edge (no function in front of it), so the old and www addresses are sent to watchvibe.app here */(function(){var h=location.hostname;if(h==='www.watchvibe.app'||h==='watchvibe-b92.pages.dev')location.replace('https://watchvibe.app'+location.pathname+location.search+location.hash);})();</script>
   <title>WatchVibe: Find What to Watch by Vibe | IMDb Ratings &amp; Where to Stream</title>
   <meta name="description" content="Pick your mood and get movies and series that fit it. See IMDb ratings, where to stream in your country, trailers, honest community verdicts and a watchlist that remembers what you loved.">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -1402,8 +1403,19 @@
     let deferredInstallPrompt = null;
 
     if ('serviceWorker' in navigator) {
+      // A tab that stays open for hours keeps running the version it loaded. Look for a new version when the person comes back to the tab and every
+      // 10 minutes; when one has been installed, reload the page while the tab is hidden (nobody sees it), never inside a game room or a sign-in window.
+      const hadController = !!navigator.serviceWorker.controller;
+      let newVersion = false, swReg = null;
+      const busy = () => !!document.getElementById('gnRoot') || (typeof GN !== 'undefined' && GN.code) || !document.getElementById('authModal').classList.contains('hidden') || !document.getElementById('movieNightModal').classList.contains('hidden') || (typeof WT !== 'undefined' && WT.code);
+      const reloadIfSafe = () => { if (newVersion && document.hidden && !busy()) { newVersion = false; location.reload(); } };
+      const lookForUpdate = () => { try { if (swReg) swReg.update().catch(() => {}); } catch (e) {} };
+      if (hadController) navigator.serviceWorker.addEventListener('controllerchange', () => { newVersion = true; reloadIfSafe(); });
+      document.addEventListener('visibilitychange', () => { if (document.hidden) reloadIfSafe(); else lookForUpdate(); });
+      setInterval(() => { lookForUpdate(); reloadIfSafe(); }, 10 * 60 * 1000);
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js').then((reg) => {
+          swReg = reg;
           void('[WATCHVIBE PWA] Service Worker active with scope:', reg.scope);
         }).catch((err) => {
           console.warn('[WATCHVIBE PWA] Service Worker registration failed:', err);

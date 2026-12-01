@@ -47,3 +47,5 @@ web_live_build/sitemap-main.xml
 web_live_build/sitemap-films-*.xml
 
 web_live_build/catalog_x.json
+
+dist/
