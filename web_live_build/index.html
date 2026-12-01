@@ -32,7 +32,7 @@
   <meta name="twitter:image" content="https://watchvibe.app/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://watchvibe.app/#site","url":"https://watchvibe.app/","name":"WatchVibe","description":"Find what to watch by vibe: movies and series with IMDb ratings, where to stream and community verdicts.","inLanguage":"en"},{"@type":"WebApplication","name":"WatchVibe","url":"https://watchvibe.app/","applicationCategory":"EntertainmentApplication","operatingSystem":"Any (web browser)","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"description":"Discover movies and series by mood, see where to stream them in your country, keep a watchlist and share honest verdicts."}]}</script>
   <link rel="preconnect" href="https://image.tmdb.org">
-<link rel="stylesheet" href="/tailwind.css?v=efe345b55d">
+<link rel="stylesheet" href="/tailwind.css?v=f69c771f1a">
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/vendor/fonts/switzer-500.woff2">
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/vendor/fonts/cabinet-grotesk-800.woff2">
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/vendor/fonts/switzer-400.woff2">
@@ -40,7 +40,7 @@
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/vendor/fonts/cabinet-grotesk-700.woff2">
   <link rel="preload" as="font" type="font/ttf" crossorigin href="/vendor/fonts/plex-mono-500.ttf">
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/vendor/fa/webfonts/fa-solid-900.woff2">
-  <link rel="stylesheet" href="/theme.css?v=25">
+  <link rel="stylesheet" href="/theme.css?v=26">
   <link rel="stylesheet" href="/swiss.css?v=56">
   <script>try{var _t=localStorage.getItem('wv_theme');if(_t==='light'||_t==='dark')document.documentElement.dataset.theme=_t;if(_t==='light'){var _m=document.querySelector('meta[name=theme-color]');if(_m)_m.content='#f4f4f0'}}catch(e){}</script>
   <script>/* images that load late fade in instead of popping in */document.documentElement.classList.add('wv-fx');['load','error'].forEach(function(n){document.addEventListener(n,function(e){var t=e.target;if(t&&t.tagName==='IMG')t.classList.add('wv-ld')},true)});[1500,4000,9000].forEach(function(ms){setTimeout(function(){document.querySelectorAll('img[loading=lazy]:not(.wv-ld)').forEach(function(i){if(i.complete)i.classList.add('wv-ld')})},ms)})</script>
@@ -811,7 +811,7 @@
   </div>
 
   <!-- MOVIE NIGHT MODAL -->
-  <div id="movieNightModal" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-black/80 p-3 sm:p-5" onclick="if(event.target === this) closePartyModal();" role="dialog" aria-modal="true" aria-label="Watch together">
+  <div id="movieNightModal" class="fixed inset-0 z-[100] hidden flex items-center justify-center bg-black/80 p-3 sm:p-5" onclick="if(event.target === this) closePartyModal();" role="dialog" aria-modal="true" aria-label="Watch together">
     <div class="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-[#0F0F14] shadow-2xl ring-1 ring-white/10">
       <div class="flex shrink-0 items-center justify-between border-b border-white/[0.06] px-6 py-5">
         <div>
@@ -825,11 +825,11 @@
   </div>
 
   <!-- SIGN IN / PROFILE WINDOW -->
-  <div id="authModal" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-black/80 p-3 sm:p-5" onclick="if(event.target === this) closeAuthModal();">
+  <div id="authModal" class="fixed inset-0 z-[100] hidden flex items-center justify-center bg-black/80 p-3 sm:p-5" onclick="if(event.target === this) closeAuthModal();">
     <div class="auth-card relative w-full max-w-[440px] md:max-w-[800px] max-h-[92vh] overflow-y-auto overflow-x-hidden rounded-[28px] bg-[#0F0F14] shadow-2xl shadow-black/60 ring-1 ring-white/10" role="dialog" aria-modal="true" aria-labelledby="authModalHeaderTitle">
       <div class="auth-glow pointer-events-none absolute -top-24 left-1/2 h-56 w-[120%] -translate-x-1/2 rounded-full bg-purple-500/20 blur-3xl"></div>
 
-      <button onclick="closeAuthModal()" type="button" aria-label="Close" class="absolute right-4 top-4 z-10 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white/[0.06] text-white/60 ring-1 ring-white/10 transition duration-200 hover:bg-white/10 hover:text-white active:scale-95">
+      <button onclick="closeAuthModal()" type="button" aria-label="Close" class="absolute right-3 top-3 z-10 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white/[0.06] text-white/60 ring-1 ring-white/10 transition duration-200 hover:bg-white/10 hover:text-white active:scale-95">
         <i class="fa-solid fa-xmark text-sm"></i>
       </button>
 
@@ -846,7 +846,7 @@
             <li class="flex items-center gap-2.5"><span class="h-1.5 w-1.5 rounded-full bg-purple-400"></span>No password needed</li>
           </ul>
         </div>
-        <div class="px-6 pb-7 pt-5 sm:px-9 md:py-11 md:pl-8">
+        <div class="px-6 pb-7 pt-5 sm:px-9 md:pb-11 md:pl-8 md:pt-16">
 
         <!-- Logged in -->
         <div id="authLoggedInState" class="auth-reveal hidden space-y-4">
@@ -6301,7 +6301,7 @@ function posterCard(item, opts) {
       if (document.getElementById('navMoreMenu')) { closeNavMore(); return; }
       const b = document.getElementById('navMore'); const r = b.getBoundingClientRect();
       const m = document.createElement('div'); m.id = 'navMoreMenu'; m.setAttribute('role', 'menu');
-      m.className = 'fixed z-[55] w-56 overflow-hidden rounded-2xl bg-[#14141A] p-1.5 shadow-2xl ring-1 ring-white/10';
+      m.className = 'fixed z-[100] w-56 overflow-hidden rounded-2xl bg-[#14141A] p-1.5 shadow-2xl ring-1 ring-white/10';
       m.style.top = (r.bottom + 6) + 'px'; m.style.left = Math.max(8, Math.min(innerWidth - 232, r.left)) + 'px';
       const item = (icon, label, fn) => `<button type="button" role="menuitem" onclick="closeNavMore(); ${fn}" class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-white/85 transition hover:bg-white/[0.08]"><i class="fa-solid ${icon} w-4 text-center text-[13px] text-white/50"></i>${label}</button>`;
       m.innerHTML = item('fa-clock', 'Upcoming', "switchTab('upcoming')") + item('fa-bolt', 'Daily Challenge', "switchTab('daily')") + item('fa-gamepad', 'Game night', 'openGames()') + item('fa-people-group', 'Watch together', 'openPartyModal()');
