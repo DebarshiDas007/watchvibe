@@ -1,9 +1,9 @@
-const CACHE_NAME = 'watchvibe-cache-v194';
+const CACHE_NAME = 'watchvibe-cache-v195';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './tailwind.css?v=f69c771f1a',
+  './tailwind.css?v=01ac471fac',
   './theme.css?v=25',
   './swiss.css?v=40',
   './hover-card.css?v=1',

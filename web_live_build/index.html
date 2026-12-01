@@ -33,7 +33,7 @@
   <meta name="twitter:image" content="https://watchvibe.app/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://watchvibe.app/#site","url":"https://watchvibe.app/","name":"WatchVibe","description":"Find what to watch by vibe: movies and series with IMDb ratings, where to stream and community verdicts.","inLanguage":"en"},{"@type":"WebApplication","name":"WatchVibe","url":"https://watchvibe.app/","applicationCategory":"EntertainmentApplication","operatingSystem":"Any (web browser)","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"description":"Discover movies and series by mood, see where to stream them in your country, keep a watchlist and share honest verdicts."}]}</script>
   <link rel="preconnect" href="https://image.tmdb.org">
-<link rel="stylesheet" href="/tailwind.css?v=f69c771f1a">
+<link rel="stylesheet" href="/tailwind.css?v=01ac471fac">
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/vendor/fonts/switzer-500.woff2">
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/vendor/fonts/cabinet-grotesk-800.woff2">
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/vendor/fonts/switzer-400.woff2">
@@ -6407,7 +6407,7 @@ function posterCard(item, opts) {
           <div class="space-y-9 px-5 pb-8 sm:px-8">
             ${actor.bio ? `<section>
               <h3 class="text-xs font-medium uppercase tracking-[0.14em] text-white/40">About</h3>
-              <p class="mt-2 max-w-2xl text-[15px] leading-relaxed text-white/70">${esc(actor.bio)}</p>
+              <p class="mt-2 max-w-2xl text-[15px] leading-relaxed whitespace-pre-line text-white/70">${esc(actor.bio)}</p>
             </section>` : ''}
 
             <section${Object.keys(actor.vibeBreakdown || {}).length ? '' : ' hidden'}>
@@ -6508,7 +6508,7 @@ function posterCard(item, opts) {
           if (rs.length) actor.avgRating = (rs.reduce((a, b) => a + b, 0) / rs.length).toFixed(1);
         }
         if ((!actor.img || /ui-avatars\.com/.test(actor.img)) && p.profile_path) actor.img = `${TMDB_IMG_URL}${p.profile_path}`;
-        if ((!actor.bio || /is a celebrated cinema personality/.test(actor.bio)) && p.biography) actor.bio = p.biography.length > 520 ? p.biography.slice(0, 520).replace(/\s+\S*$/, '') + '…' : p.biography;
+        if ((!actor.bio || /is a celebrated cinema personality/.test(actor.bio)) && p.biography) actor.bio = bioTidy(p.biography);
         if (!actor.born && (p.birthday || p.place_of_birth)) actor.born = [p.birthday, p.place_of_birth].filter(Boolean).join(' • ');
         actor.__enriched = true;
       } catch (e) { /* keep what we have */ }
@@ -6517,6 +6517,14 @@ function posterCard(item, opts) {
         const m = document.getElementById('actorModal');
         if (actor.__enriched && m && !m.classList.contains('hidden') && window.__actorOpen === actor.id) openActorProfile(actor.id);
       }
+    }
+    // Long biographies end on a full sentence (never mid-sentence with "…"); up to ~1100 characters.
+    function bioTidy(t) {
+      t = String(t || '').replace(/\r/g, '').trim();
+      if (t.length <= 1100) return t;
+      const cut = t.slice(0, 1100);
+      const m = cut.match(/^[\s\S]*[.!?”"](?=\s)/);
+      return m && m[0].length > 350 ? m[0] : cut.replace(/\s+\S*$/, '') + '…';
     }
     function closeActorProfile() { document.getElementById('actorModal').classList.add('hidden'); }
 
