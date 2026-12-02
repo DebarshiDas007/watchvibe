@@ -851,3 +851,7 @@ Faster front page: "/" and "/index.html" no longer run through the Pages Functio
 ## v198 - 2026-12-02
 - Guess the Song harder: clips 3/6/10 s (100/60/30 pts), start at a random spot 5-14 s into the 30 s preview (not the opening hook), muffled low-pass filter that opens per stage (Bollywood 450/1100 Hz, Hollywood 1100/2800 Hz). Needs crossOrigin audio (Apple sends CORS *). Cache v198.
 
+
+## v199 - 2026-12-02
+- Guess the Song: wrong options for Bollywood now come from the same singer / same film or album / same years (Hollywood milder); turntable at the top (spinning vinyl with grooves and sheen, tonearm swings onto the record while playing, album art becomes the label after the answer); volume bar (range slider + mute button, Web Audio gain so it also works on iPhone, remembered in localStorage). Cache v199.
+
