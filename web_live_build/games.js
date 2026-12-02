@@ -27,7 +27,8 @@ const GN_ID_RE = /^[a-z2-7]{10}$/;
 const GN_GAMES = {
   draw: { name: 'Draw the Movie', min: 2, icon: 'fa-paintbrush', desc: 'One player draws a film. Everyone else races to type its name. Faster guesses score more.' },
   fib: { name: 'Movie Fibber', min: 3, icon: 'fa-masks-theater', desc: 'Everyone writes a fake plot for a real film. Spot the real plot and fool your friends with yours.' },
-  imp: { name: "Who's the Impostor?", min: 3, icon: 'fa-user-secret', desc: 'Everyone gets the same film except one secret impostor, who gets a similar one. Write a clue, talk it over, then vote. Vote out the impostor to win, like Among Us.' }
+  imp: { name: "Who's the Impostor?", min: 3, icon: 'fa-user-secret', desc: 'Everyone gets the same film except one secret impostor, who gets a similar one. Write a clue, talk it over, then vote. Vote out the impostor to win, like Among Us.' },
+  song: { name: 'Guess the Song', min: 1, icon: 'fa-record-vinyl', isNew: true, desc: 'Hear a few seconds of a song and pick its name from four options. The sooner you get it, the more points. Take turns with friends, or play solo.' }
 };
 
 // ---------- small helpers
@@ -285,8 +286,23 @@ function gnCleanState(st) {
   st.joined = (Array.isArray(st.joined) ? st.joined : []).filter(u => GN_ID_RE.test(u)).slice(0, GN_MAX);
   const num = (o, keys) => keys.forEach(k => { if (o && k in o) o[k] = Number(o[k]) || 0; });
   const numMap = o => { const out = {}; Object.entries(o || {}).forEach(([u, v]) => { if (GN_ID_RE.test(u)) out[u] = Number(v) || 0; }); return out; };
-  st.settings = st.settings || {}; num(st.settings, ['rounds', 'drawSec', 'fibRounds', 'impRounds', 'impLaps', 'impClueSec', 'impTalkSec']);
+  st.settings = st.settings || {}; num(st.settings, ['rounds', 'drawSec', 'fibRounds', 'impRounds', 'impLaps', 'impClueSec', 'impTalkSec', 'songRounds']);
   if (!['mix', 'hw', 'in'].includes(st.settings.pool)) st.settings.pool = 'mix';
+  if (!['bw', 'hw'].includes(st.settings.songCat)) st.settings.songCat = 'bw';
+  st.settings.songRounds = Math.min(10, Math.max(1, st.settings.songRounds | 0 || 2));
+  if (st.s) {
+    const s = st.s, idOk = u => typeof u === 'string' && GN_ID_RE.test(u);
+    num(s, ['turn', 'total', 'round', 'off', 'gain', 'answer', 'stage', 'token']);
+    if (!['load', 'prep', 'listen', 'reveal'].includes(s.phase)) s.phase = 'load';
+    s.order = (Array.isArray(s.order) ? s.order : []).filter(idOk).slice(0, GN_MAX);
+    s.guesser = idOk(s.guesser) ? s.guesser : '';
+    s.cat = s.cat === 'hw' ? 'hw' : 'bw';
+    s.url = GS_AUDIO_RE.test(String(s.url || '')) ? String(s.url) : '';
+    s.off = Math.min(20, Math.max(0, s.off));
+    s.opts = (Array.isArray(s.opts) ? s.opts : []).slice(0, 4).map(x => String(x == null ? '' : x).slice(0, 60));
+    const c = s.correct;
+    s.correct = c && typeof c === 'object' ? { i: Math.min(3, Math.max(0, Number(c.i) | 0)), title: String(c.title || '').slice(0, 60), artist: String(c.artist || '').slice(0, 80), art: GS_ART_RE.test(String(c.art || '')) ? String(c.art) : '' } : null;
+  }
   st.scores = numMap(st.scores); st.total = numMap(st.total);
   const names = {}; Object.entries(st.names || {}).forEach(([u, n]) => { if (GN_ID_RE.test(u)) names[u] = gnCleanName(n); }); st.names = names;
   if (st.d) { num(st.d, ['round', 'turn']); st.d.gain = numMap(st.d.gain); st.d.guessed = numMap(st.d.guessed); st.d.order = (st.d.order || []).filter(u => GN_ID_RE.test(u)); }
@@ -310,7 +326,7 @@ function gnCleanState(st) {
 function gnPack(st) { const o = JSON.parse(JSON.stringify(st)); o.leftMs = st.deadline ? Math.max(0, st.deadline - Date.now()) : null; delete o.deadline; return o; }
 function gnUpdate(fn) { const st = GN.st; if (!st) return; fn(st); st.v = (st.v || 0) + 1; gnSend({ t: 'st', st: gnPack(st) }); gnAfterState(); }
 function gnBeat() { if (gnIsHost() && GN.st) gnSend({ t: 'st', st: gnPack(GN.st), hb: 1 }); }
-function gnLobbyState() { return { v: 1, phase: 'lobby', game: 'draw', host: gnMeId(), joined: [gnMeId()], names: {}, settings: { rounds: 3, drawSec: 80, pool: 'mix', fibRounds: 4, impRounds: 2, impClueSec: 45, impTalkSec: 60 }, scores: {}, total: {} }; }
+function gnLobbyState() { return { v: 1, phase: 'lobby', game: 'draw', host: gnMeId(), joined: [gnMeId()], names: {}, settings: { rounds: 3, drawSec: 80, pool: 'mix', fibRounds: 4, impRounds: 2, impClueSec: 45, impTalkSec: 60, songRounds: 2, songCat: 'bw' }, scores: {}, total: {} }; }
 function gnWelcome(u) {
   gnSend({ t: 'st', st: gnPack(GN.st), to: u });
   if (GN.strokes.length) { const drawing = GN.st && GN.st.d && GN.st.d.drawer === gnMeId(); if (drawing) gnFlush(true); gnSend({ t: 'strokes', to: u, key: GN.strokesKey, qn: drawing ? GN.dqOut + 1 : GN.dq.next, s: GN.strokes.map(s => ({ c: s.c, w: s.w, p: s.p, done: !!s.done })) }); }
@@ -331,7 +347,9 @@ function openGames(code) {
   let r = document.getElementById('gnRoot');
   if (!r) {
     r = document.createElement('div'); r.id = 'gnRoot'; r.className = 'fixed inset-0 z-[85] flex flex-col bg-[#0B0B0F] text-white';
-    r.addEventListener('click', gnClick); document.body.appendChild(r);
+    r.addEventListener('click', gnClick); r.addEventListener('input', gsInput); r.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('[data-svol]')) GS.drag = true; });
+    document.body.appendChild(r);
+    try { localStorage.setItem('wv_song_seen', '1'); document.querySelectorAll('.nav-new').forEach(x => x.remove()); } catch (e) {}
     // opened from a page that was scrolled down: with scrolling locked the top bar would stay scrolled away and the page underneath would show above Game night.
     // So go to the top while it is open and come back to the same spot when it closes.
     GN.scrollY = window.scrollY; window.scrollTo(0, 0);
@@ -433,6 +451,7 @@ function gnAskState() {
   }, 6000));
 }
 function gnLeave(silent) {
+  try { gsHalt(); GS.mode = ''; GS.src = ''; } catch (e) {}
   [GN.tick, GN.flushT, GN.beatT].forEach(clearInterval); GN.tick = GN.flushT = GN.beatT = 0; GN.askT.forEach(clearTimeout); GN.askT = [];
   const ch = GN.ch;
   Object.assign(GN, { ch: null, code: null, st: null, sec: null, mine: {}, members: [], feed: [], strokes: [] });
@@ -500,13 +519,13 @@ document.addEventListener('visibilitychange', () => {
 
 function gnAfterState() {
   const st = GN.st; if (!st) return;
-  const mark = st.phase + ':' + st.game + ':' + (st.d ? gdKey(st) + st.d.phase : '') + (st.f ? st.f.round + st.f.phase : '') + (st.i ? st.i.round + ':' + (st.i.cycle || 1) + st.i.phase : '');
+  const mark = st.phase + ':' + st.game + ':' + (st.d ? gdKey(st) + st.d.phase : '') + (st.f ? st.f.round + st.f.phase : '') + (st.i ? st.i.round + ':' + (st.i.cycle || 1) + st.i.phase : '') + (st.s ? st.s.turn + st.s.phase : '');
   if (GN.lastMark && mark !== GN.lastMark) { if (st.phase === 'end') gnSound('end'); else if (st.phase === 'play' && ((st.d && st.d.phase === 'choose') || (st.f && st.f.phase === 'write') || (st.i && (st.i.phase === 'clue' || st.i.phase === 'vote')))) gnSound('turn'); }
   GN.lastMark = mark;
   const key = st.phase === 'play' && st.game === 'draw' && st.d ? gdKey(st) : '';
   if (key !== GN.strokesKey) { GN.strokes = []; GN.rcur = null; GN.cur = null; GN.strokesKey = key; GN.dq = { next: 1 }; GN.dqOut = 0; GN.out = []; gnRedraw(); gnDrainHeld(); }
   // each part on its own: if one of them throws, the others still update and the stage is rebuilt shortly after (an error used to be swallowed and leave the old screen up)
-  [gnRenderPlayers, gnRenderTop, gnRenderStage, gnRenderChatInput].forEach(f => { try { f(); } catch (e) { GN.stageKey = ''; try { console.warn('game screen', e); } catch (x) {} setTimeout(() => { try { gnRenderStage(true); } catch (y) {} }, 400); } });
+  [gsSync, gnRenderPlayers, gnRenderTop, gnRenderStage, gnRenderChatInput].forEach(f => { try { f(); } catch (e) { GN.stageKey = ''; try { console.warn('game screen', e); } catch (x) {} setTimeout(() => { try { gnRenderStage(true); } catch (y) {} }, 400); } });
 }
 function gnSys(text, ok) { gnFeedAdd({ k: ok ? 'ok' : 'sys', text }); }
 function gnBroadcastSys(text, ok) { gnSend({ t: 'sys', text, ok: !!ok }); }
@@ -517,13 +536,18 @@ function gnAct(u, p) {
   if (st.game === 'draw' && p.a === 'pick') gdPick(u, p.i);
   if (st.game === 'fib') { if (p.a === 'fib') gfFib(u, p.text); if (p.a === 'vote') gfVote(u, p.k); }
   if (st.game === 'imp') { if (p.a === 'clue') giClue(u, p.text); if (p.a === 'ready') giReady(u); if (p.a === 'vote') giVote(u, p.target); if (p.a === 'guess') giGuess(u, p.id); }
+  if (st.game === 'song' && st.s && Number(p.turn) === st.s.turn) { if (p.a === 'sready') gsReady(u); if (p.a === 'sans') gsAnswer(u, Number(p.i)); }
 }
 function gnDo(a, extra) { gnSend(Object.assign({ t: 'act', a }, extra || {})); }
 // buttons carry their value in data attributes: nothing a player typed or chose ever becomes code
 function gnClick(e) {
+  gsUnlock();   // a tap is what lets the browser play sound later
   const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
   const a = b.dataset.act, v = b.dataset.v || '';
-  if (a === 'pick') gnDo('pick', { i: Number(v) | 0 });
+  if (a === 'sans') gsPick(Number(v) | 0);
+  else if (a === 'sgtap') gsTap();
+  else if (a === 'svolmute') gsMute();
+  else if (a === 'pick') gnDo('pick', { i: Number(v) | 0 });
   else if (a === 'fvote') gnDo('vote', { k: Number(v) | 0 });
   else if (a === 'ivote') { if (GN_ID_RE.test(v) || v === 'skip') gnDo('vote', { target: v }); }
   else if (a === 'iready') gnDo('ready');
@@ -540,8 +564,8 @@ function gnStart(g) {
   GN.sec = {};
   gnUpdate(st => {
     st.game = game; st.phase = 'play'; st.scores = {}; gnHereIds().forEach(u => { st.scores[u] = 0; });
-    delete st.d; delete st.f; delete st.i;
-    if (game === 'draw') gdInit(st); else if (game === 'fib') gfInit(st); else giInit(st);
+    delete st.d; delete st.f; delete st.i; delete st.s;
+    if (game === 'draw') gdInit(st); else if (game === 'fib') gfInit(st); else if (game === 'song') gsInit(st); else giInit(st);
   });
   gnBroadcastSys(`${GN_GAMES[game].name} has started. Good luck!`);
   try { Track.event('game_start', { g: game, n }); } catch (e) {}
@@ -550,7 +574,7 @@ function gnEnd(st) {
   st.phase = 'end'; st.deadline = null; GN.sec = {};
   Object.entries(st.scores || {}).forEach(([u, v]) => { st.total[u] = (st.total[u] || 0) + v; });
 }
-function gnToLobby() { if (gnIsHost()) gnUpdate(st => { st.phase = 'lobby'; delete st.d; delete st.f; delete st.i; }); }
+function gnToLobby() { if (gnIsHost()) gnUpdate(st => { st.phase = 'lobby'; delete st.d; delete st.f; delete st.i; delete st.s; }); }
 function gnAddScore(st, u, pts) { st.scores[u] = (st.scores[u] || 0) + pts; }
 
 // a new host has no secrets from the old one: the turn or round in progress starts over
@@ -562,6 +586,7 @@ function gnTakeOver() {
     if (st.game === 'draw' && st.d && (st.d.phase === 'choose' || st.d.phase === 'draw')) { st.d.turn++; gdBeginTurn(st); }
     if (st.game === 'fib' && st.f && st.f.phase !== 'reveal') gfNew(st);
     if (st.game === 'imp' && st.i && st.i.phase !== 'reveal') giNew(st);
+    if (st.game === 'song' && st.s) gsRestart(st);   // the new host has no song list: it loads one and carries on from the turn in progress
   });
   gnBroadcastSys(`${gnName(gnMeId())} is hosting the game now.`);
 }
@@ -569,6 +594,7 @@ function gnTakeOver() {
 // ---------- the clock (only the host moves the game on)
 function gnTick() {
   const t = document.getElementById('gnTimer'); const st = GN.st;
+  try { gsFrame(); } catch (e) {}
   if (t) { const l = st && st.deadline ? gnLeft(st) : null; t.textContent = l == null ? '' : l + 's'; t.classList.toggle('text-rose-300', l != null && l <= 10); }
   const bar = document.getElementById('gnTimeBar');
   if (bar && st && st.deadline && st.dur) bar.style.width = Math.max(0, Math.min(100, (st.deadline - Date.now()) / st.dur * 100)) + '%';
@@ -586,7 +612,7 @@ function gnTick() {
   if (st.host !== gnMeId()) { gnTakeOver(); return; }
   if (st.phase !== 'play') return;
   if (gnHereIds().length < GN_GAMES[st.game].min) { gnUpdate(s => gnEnd(s)); gnBroadcastSys('Not enough players left, so the game has ended.'); return; }
-  if (st.game === 'draw') gdTick(st); else if (st.game === 'fib') gfTick(st); else giTick(st);
+  if (st.game === 'draw') gdTick(st); else if (st.game === 'fib') gfTick(st); else if (st.game === 'song') gsTick(st); else giTick(st);
 }
 
 // ================= DRAW THE MOVIE =================
@@ -1121,7 +1147,7 @@ function gnRender(full) {
 }
 function gnLandingHtml() {
   const code = GN.joinCode || '';
-  const card = (g, n) => `<article class="gnl-card"><span class="gnl-no" aria-hidden="true">0${n + 1}</span><span class="gnl-ic"><i class="fa-solid ${GN_GAMES[g].icon}" aria-hidden="true"></i></span><h2 class="gnl-name">${GN_GAMES[g].name}</h2><p class="gnl-desc">${GN_GAMES[g].desc}</p></article>`;
+  const card = (g, n) => `<article class="gnl-card"><span class="gnl-no" aria-hidden="true">0${n + 1}</span><span class="gnl-ic"><i class="fa-solid ${GN_GAMES[g].icon}" aria-hidden="true"></i></span><h2 class="gnl-name">${GN_GAMES[g].name}${GN_GAMES[g].isNew ? ' <span class="gnl-new">New</span>' : ''}</h2><p class="gnl-desc">${GN_GAMES[g].desc}</p>${g === 'song' ? '<div class="gnl-solo"><button type="button" onclick="gnSolo(\'bw\')" class="gnl-joinbtn">Play solo: Bollywood</button><button type="button" onclick="gnSolo(\'hw\')" class="gnl-joinbtn">Play solo: Hollywood</button></div>' : ''}</article>`;
   return `
     <div class="flex h-14 shrink-0 items-center justify-between border-b border-white/10 px-4"><div class="font-display text-xl">Game night</div><button type="button" onclick="closeGames()" class="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-white/80 hover:bg-white/10" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
     <div class="min-h-0 flex-1 overflow-y-auto">
@@ -1170,7 +1196,7 @@ function gnRenderTop() {
   const el = document.getElementById('gnTop'); if (!el) return;
   const st = GN.st; let txt;
   if (st && st.phase === 'play') {
-    const r = st.game === 'draw' && st.d ? `Round ${Math.min(st.d.round, st.settings.rounds)}/${st.settings.rounds}` : st.game === 'fib' && st.f ? `Round ${st.f.round}/${st.settings.fibRounds}` : st.i ? `Round ${st.i.round}/${st.settings.impRounds}` : '';
+    const r = st.game === 'draw' && st.d ? `Round ${Math.min(st.d.round, st.settings.rounds)}/${st.settings.rounds}` : st.game === 'fib' && st.f ? `Round ${st.f.round}/${st.settings.fibRounds}` : st.game === 'song' ? (st.s && st.s.turn >= 0 ? `Song ${Math.min(st.s.turn + 1, st.s.total)}/${st.s.total}` : '') : st.i ? `Round ${st.i.round}/${st.settings.impRounds}` : '';
     txt = `<span class="hidden text-white/55 sm:inline">${esc(GN_GAMES[st.game].name)} ·</span><span class="text-white/70">${r}</span><span id="gnTimer" class="w-9 text-right font-semibold tabular-nums"></span>`;
   } else txt = `<span class="text-white/55">${GN.members.length} player${GN.members.length === 1 ? '' : 's'}</span>`;
   el.innerHTML = txt; gnTick();
@@ -1183,7 +1209,8 @@ function gnRenderPlayers() {
   const d = st && st.phase === 'play' && st.game === 'draw' ? st.d : null;
   el.innerHTML = list.map((m, k) => {
     const ghost = !!(st && st.phase === 'play' && st.game === 'imp' && st.i && (st.i.out || []).includes(m.id));
-    const badge = ghost ? '<i class="fa-solid fa-ghost text-[11px] text-white/60" title="Voted out"></i>' : d && d.drawer === m.id ? '<i class="fa-solid fa-pencil text-[11px] text-amber-300" title="Drawing"></i>' : d && d.guessed && d.guessed[m.id] != null ? '<i class="fa-solid fa-check text-[11px] text-green-400" title="Guessed"></i>' : gnDone(m.id) ? '<i class="fa-solid fa-check text-[11px] text-green-400" title="Done"></i>' : '';
+    const sg = st && st.phase === 'play' && st.game === 'song' && st.s && st.s.guesser === m.id;
+    const badge = sg ? '<i class="fa-solid fa-headphones text-[11px] text-amber-300" title="Guessing"></i>' : ghost ? '<i class="fa-solid fa-ghost text-[11px] text-white/60" title="Voted out"></i>' : d && d.drawer === m.id ? '<i class="fa-solid fa-pencil text-[11px] text-amber-300" title="Drawing"></i>' : d && d.guessed && d.guessed[m.id] != null ? '<i class="fa-solid fa-check text-[11px] text-green-400" title="Guessed"></i>' : gnDone(m.id) ? '<i class="fa-solid fa-check text-[11px] text-green-400" title="Done"></i>' : '';
     const gain = gnGain(m.id);
     return `<div class="flex shrink-0 items-center gap-2 rounded-xl px-2.5 py-1.5 ${m.id === me ? 'bg-white/[0.09]' : 'bg-white/[0.03]'} ${m.away || ghost ? 'opacity-60' : ''} ring-1 ring-white/[0.06] lg:w-full">
       <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-black" style="background:${gnColorOf(m.id)}">${esc(gnName(m.id).slice(0, 1).toUpperCase())}</span>
@@ -1197,6 +1224,7 @@ function gnGain(u) {
   if (st.game === 'draw' && st.d && st.d.phase !== 'choose') return st.d.gain[u] || 0;
   if (st.game === 'fib' && st.f && st.f.phase === 'reveal') return st.f.gain[u] || 0;
   if (st.game === 'imp' && st.i && st.i.phase === 'reveal') return st.i.gain[u] || 0;
+  if (st.game === 'song' && st.s && st.s.phase === 'reveal') return st.s.guesser === u ? (st.s.gain || 0) : 0;
   return 0;
 }
 function gnDone(u) {
@@ -1219,6 +1247,7 @@ function gnRenderStage(force) {
     return;
   }
   if (force && key && key === GN.stageKey && st.d.phase === 'draw' && document.getElementById('gnCanvasWrap')) { const w = document.getElementById('gnWordTop'); if (w) w.innerHTML = gdTopHtml(st); return; }
+  if (!force && GS.drag) return;   // the volume bar is being dragged: do not rebuild it under the finger
   GN.stageKey = key;
   const keep = {}; el.querySelectorAll('[data-keep]').forEach(x => { keep[x.id] = { v: x.value, f: document.activeElement === x, s: x.selectionStart }; });
   let html;
@@ -1227,6 +1256,7 @@ function gnRenderStage(force) {
   else if (st.phase === 'end') html = gnEndHtml(st);
   else if (st.game === 'draw') html = gdStageHtml(st);
   else if (st.game === 'fib') html = gfStageHtml(st);
+  else if (st.game === 'song') html = gsStageHtml(st);
   else html = giStageHtml(st);
   el.innerHTML = html;
   Object.entries(keep).forEach(([id, k]) => { const x = document.getElementById(id); if (x) { x.value = k.v; if (k.f) { x.focus(); try { x.setSelectionRange(k.s, k.s); } catch (e) {} } } });
@@ -1237,10 +1267,11 @@ function gnRenderStage(force) {
 }
 function gnLobbyHtml(st) {
   const host = gnIsHost(), g = st.game, s = st.settings;
-  const cards = Object.keys(GN_GAMES).map(k => `<button type="button" ${host ? `data-act="game" data-v="${k}"` : 'disabled'} class="flex items-start gap-3 rounded-2xl p-4 text-left ring-1 transition ${g === k ? 'bg-purple-500/15 ring-purple-400/50' : 'bg-white/[0.03] ring-white/[0.08] ' + (host ? 'hover:bg-white/[0.06]' : '')}"><span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${g === k ? 'bg-purple-400 text-black' : 'bg-white/10 text-white/80'}"><i class="fa-solid ${GN_GAMES[k].icon}"></i></span><span><span class="block font-medium text-white">${GN_GAMES[k].name}</span><span class="mt-0.5 block text-[13px] leading-snug text-white/55">${GN_GAMES[k].desc}</span><span class="mt-1 block text-xs text-white/35">${GN_GAMES[k].min}+ players</span></span></button>`).join('');
+  const cards = Object.keys(GN_GAMES).map(k => `<button type="button" ${host ? `data-act="game" data-v="${k}"` : 'disabled'} class="flex items-start gap-3 rounded-2xl p-4 text-left ring-1 transition ${g === k ? 'bg-purple-500/15 ring-purple-400/50' : 'bg-white/[0.03] ring-white/[0.08] ' + (host ? 'hover:bg-white/[0.06]' : '')}"><span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${g === k ? 'bg-purple-400 text-black' : 'bg-white/10 text-white/80'}"><i class="fa-solid ${GN_GAMES[k].icon}"></i></span><span><span class="block font-medium text-white">${GN_GAMES[k].name}${GN_GAMES[k].isNew ? ' <span class="gnl-new">New</span>' : ''}</span><span class="mt-0.5 block text-[13px] leading-snug text-white/55">${GN_GAMES[k].desc}</span><span class="mt-1 block text-xs text-white/35">${GN_GAMES[k].min > 1 ? GN_GAMES[k].min + '+ players' : '1 or more players'}</span></span></button>`).join('');
   const sel = (k, opts) => host ? `<select onchange="gnSetting('${k}', this.value)" class="rounded-full bg-white/[0.06] px-3 py-2 text-sm text-white ring-1 ring-white/10">${opts.map(([v, l]) => `<option value="${v}" class="bg-[#14141A]" ${String(s[k]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>` : `<span class="rounded-full bg-white/[0.04] px-3 py-2 text-sm text-white/70">${(opts.find(([v]) => String(v) === String(s[k])) || [0, ''])[1]}</span>`;
   const settings = g === 'draw' ? `${sel('rounds', [[2, '2 rounds'], [3, '3 rounds'], [4, '4 rounds'], [5, '5 rounds']])}${sel('drawSec', [[60, '60 s to draw'], [80, '80 s to draw'], [100, '100 s to draw'], [120, '120 s to draw']])}${sel('pool', [['mix', 'Hollywood + Indian'], ['hw', 'Hollywood only'], ['in', 'Indian only']])}`
     : g === 'fib' ? sel('fibRounds', [[3, '3 rounds'], [4, '4 rounds'], [5, '5 rounds'], [6, '6 rounds']])
+    : g === 'song' ? `${sel('songCat', [['bw', 'Bollywood (harder)'], ['hw', 'Hollywood / English']])}${sel('songRounds', [[1, '1 song each'], [2, '2 songs each'], [3, '3 songs each'], [5, '5 songs each'], [10, '10 songs each']])}`
     : `${sel('impRounds', [[1, '1 game'], [2, '2 games'], [3, '3 games'], [4, '4 games']])}${sel('impClueSec', [[30, '30 s for clues'], [45, '45 s for clues'], [60, '60 s for clues']])}${sel('impTalkSec', [[45, '45 s to talk'], [60, '60 s to talk'], [90, '90 s to talk'], [120, '120 s to talk']])}`;
   const n = gnHereIds().length, need = GN_GAMES[g].min;
   const start = host ? `<button type="button" onclick="gnStart()" class="w-full rounded-full bg-white py-3 text-sm font-semibold text-black transition active:scale-[.98] disabled:opacity-40 sm:w-auto sm:px-10 sm:hover:bg-white/90" ${n < need ? 'disabled' : ''}>Start ${esc(GN_GAMES[g].name)}</button>${n < need ? `<div class="mt-2 text-sm text-white/50">Waiting for ${need - n} more player${need - n === 1 ? '' : 's'}. Send the link to your friends.</div>` : ''}` : '<div class="rounded-xl bg-white/[0.04] px-4 py-3 text-sm text-white/60"><i class="fa-solid fa-hourglass-half mr-2 text-xs"></i>Waiting for the host to pick a game and start.</div>';
@@ -1372,7 +1403,9 @@ function giSubmitClue() { const el = document.getElementById('gnClueInput'); con
 // ---------- chat
 // Who's the Impostor?: nobody talks while the clues are written, and players who were voted out (or joined late) can watch but not talk
 function gnImpMuted(u) {
-  const st = GN.st; if (!st || st.phase !== 'play' || st.game !== 'imp' || !st.i || st.i.phase === 'reveal') return false;
+  const st = GN.st;
+  if (st && st.phase === 'play' && st.game === 'song' && st.s && st.s.phase === 'listen') return true;   // Guess the Song: the chat is quiet while a clip is playing, nobody can call out the answer
+  if (!st || st.phase !== 'play' || st.game !== 'imp' || !st.i || st.i.phase === 'reveal') return false;
   return st.i.phase === 'clue' || !(st.i.alive || []).includes(u);
 }
 function gnRenderChatInput() {
@@ -1381,6 +1414,10 @@ function gnRenderChatInput() {
   const drawing = d && d.phase === 'draw' && d.drawer === me;
   const muted = gnImpMuted(me);
   el.disabled = !!drawing || muted;
+  // Guess the Song needs the room for the record and the four options: on a phone the chat shrinks to a thin strip
+  const songOn = !!(st && st.phase === 'play' && st.game === 'song');
+  const box0 = document.getElementById('gnChatBox'); if (box0) box0.classList.toggle('gn-chat-song', songOn);
+  if (muted && st.game === 'song') { el.placeholder = 'Chat opens when the song is revealed'; return; }
   if (muted) { el.placeholder = st.i.phase === 'clue' && (st.i.alive || []).includes(me) ? 'Chat opens when the talking starts' : 'You can watch, but not talk, for now'; return; }
   const box = document.getElementById('gnChatBox'); if (box) { box.classList.toggle('h-[30vh]', !drawing); box.classList.toggle('h-[18vh]', !!drawing); }
   el.placeholder = drawing ? 'You are drawing: no typing the answer!' : d && d.phase === 'draw' && d.guessed[me] == null ? 'Type your guess here…' : 'Chat with the room';
@@ -1406,7 +1443,279 @@ function gnFeedLine(m) {
 function gnCopy() { try { navigator.clipboard.writeText(gnLink()); showToast('Invite link copied'); } catch (e) { prompt('Copy this link', gnLink()); } }
 function gnWhatsApp() { window.open('https://wa.me/?text=' + encodeURIComponent(`Join my WatchVibe game night! Room ${GN.code}: ${gnLink()}`), '_blank', 'noopener'); }
 
+// ================= GUESS THE SONG =================
+// A player hears a clip and picks the song name from four options. Points drop the longer they take (100, 60, 30).
+// Players take turns: only the player whose turn it is can answer, everybody else hears the clip and watches (and the chat is quiet until the reveal).
+// Solo is the same game in a room of one. The right answer stays on the host's device until the reveal.
+// Clips are Apple (iTunes) 30-second previews, loaded by the host; every device plays the same clip at the same moment.
+// Bollywood is harder: shorter clips, a more muffled sound at first, and wrong options from the same singer, film or years.
+const GS_PTS = [100, 60, 30], GS_ANS_SEC = 12, GS_REVEAL_SEC = 8, GS_PREP_SEC = 7, GS_GRACE = 0.5;
+const GS_AUDIO_RE = /^https:\/\/audio-ssl\.itunes\.apple\.com\/[A-Za-z0-9_\-\/.%]+$/;
+const GS_ART_RE = /^https:\/\/[a-z0-9-]+\.mzstatic\.com\/[A-Za-z0-9_\-\/.%]+$/i;
+const GS_BAD = /remix|karaoke|instrumental|\blive\b|cover|version|mashup|lofi|lo-fi|slowed|reverb|tribute|acoustic|sped up|8d|edit\b|reprise|unplugged/i;
+const GS_CFG = {
+  bw: { name: 'Bollywood', country: 'IN', genre: /bollywood|soundtrack|hindi|indian|filmi/i, levels: [3, 5, 8], muffle: [350, 900, 22000],
+    terms: ['arijit singh', 'shreya ghoshal', 'a r rahman', 'kk', 'sonu nigam', 'atif aslam', 'neha kakkar', 'badshah', 'pritam', 'jubin nautiyal', 'lata mangeshkar', 'kishore kumar', 'sunidhi chauhan', 'armaan malik', 'vishal mishra', 'mohit chauhan', 'honey singh', 'diljit dosanjh', 'darshan raval', 'udit narayan', 'alka yagnik', 'mohammed rafi', 'asha bhosle', 'sachet tandon'] },
+  hw: { name: 'Hollywood / English', country: 'US', genre: /./, levels: [3, 6, 10], muffle: [1100, 2800, 22000],
+    terms: ['taylor swift', 'ed sheeran', 'the weeknd', 'coldplay', 'queen', 'michael jackson', 'adele', 'billie eilish', 'dua lipa', 'eminem', 'the beatles', 'bruno mars', 'imagine dragons', 'rihanna', 'justin bieber', 'maroon 5', 'harry styles', 'lady gaga', 'post malone', 'linkin park'] }
+};
+const GS = { a: null, ac: null, filt: null, gain: null, src: '', mode: '', stage: -1, pick: null, blocked: false, ended: false, vol: 0.8, preMute: 0.8, drag: false };
+try { const sv = parseFloat(localStorage.getItem('wv_song_vol')); if (sv >= 0 && sv <= 1) GS.vol = sv; } catch (e) {}
+try { if (localStorage.getItem('wv_song_seen')) document.querySelectorAll('.nav-new').forEach(x => x.remove()); } catch (e) {}   // the "New" tag on the Games button goes once Game night has been opened
+document.addEventListener('pointerup', () => { GS.drag = false; });
+document.addEventListener('pointercancel', () => { GS.drag = false; });
+
+// ---- sound on this device
+function gsUnlock() {
+  try {
+    if (!GS.a) { const a = new Audio(); a.crossOrigin = 'anonymous'; a.preload = 'auto'; GS.a = a; }
+    if (!GS.ac && !GS.acFail) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        const ac = new AC(), f = ac.createBiquadFilter(), g = ac.createGain();
+        f.type = 'lowpass'; f.Q.value = 0.7; f.frequency.value = 22000; g.gain.value = GS.vol;
+        ac.createMediaElementSource(GS.a).connect(f); f.connect(g); g.connect(ac.destination);
+        GS.ac = ac; GS.filt = f; GS.gain = g;
+      } else GS.acFail = true;
+    }
+    if (GS.ac && GS.ac.state === 'suspended') GS.ac.resume();
+  } catch (e) { GS.acFail = true; GS.ac = null; GS.filt = null; GS.gain = null; }
+}
+function gsApplyVol() {
+  try { if (GS.gain) GS.gain.gain.value = GS.vol; else if (GS.a) GS.a.volume = GS.vol; } catch (e) {}
+  try { localStorage.setItem('wv_song_vol', String(GS.vol)); } catch (e) {}
+  const r = document.querySelector('[data-svol]'); if (r && Number(r.value) !== Math.round(GS.vol * 100)) r.value = String(Math.round(GS.vol * 100));
+  const t = document.getElementById('sgVolTxt'); if (t) t.textContent = Math.round(GS.vol * 100) + '%';
+  const b = document.getElementById('sgVolBtn'); if (b) b.innerHTML = gsVolIcon();
+}
+const gsVolIcon = () => `<i class="fa-solid ${GS.vol === 0 ? 'fa-volume-xmark' : GS.vol < 0.4 ? 'fa-volume-low' : 'fa-volume-high'}" aria-hidden="true"></i>`;
+function gsInput(e) { const t = e.target; if (t && t.dataset && t.dataset.svol != null) { GS.vol = Math.min(1, Math.max(0, Number(t.value) / 100)); if (GS.vol > 0) GS.preMute = GS.vol; gsApplyVol(); } }
+function gsMute() { if (GS.vol > 0) { GS.preMute = GS.vol; GS.vol = 0; } else GS.vol = GS.preMute || 0.8; gsApplyVol(); }
+function gsMuffle(stage) {
+  const st = GN.st, s = st && st.s; if (!GS.filt || !GS.ac || !s) return;
+  const f = (GS_CFG[s.cat] || GS_CFG.bw).muffle[stage];
+  try { GS.filt.frequency.cancelScheduledValues(GS.ac.currentTime); if (stage > 0) GS.filt.frequency.setTargetAtTime(f, GS.ac.currentTime, 0.25); else GS.filt.frequency.value = f; } catch (e) {}
+}
+function gsHalt() { try { if (GS.a) GS.a.pause(); } catch (e) {} }
+const gsElapsed = st => Math.max(0, ((st.dur || 0) - (st.deadline ? st.deadline - Date.now() : 0)) / 1000);
+const gsStageOf = (s, el) => { const L = (GS_CFG[s.cat] || GS_CFG.bw).levels; return el < L[0] ? 0 : el < L[1] ? 1 : 2; };
+
+// every device loads the clip while the host waits for the player whose turn it is to say "ready"
+function gsLoadClip(s) {
+  const a = GS.a; if (!a || !s.url) return;
+  const mode = GS.mode = 'prep:' + s.token + ':' + s.turn, turn = s.turn;
+  gsHalt(); GS.src = s.url; a.src = s.url; a.load();
+  const ready = () => { const st = GN.st; if (GS.mode === mode && st && st.s && st.s.turn === turn && st.s.guesser === gnMeId() && st.s.phase === 'prep') gnDo('sready', { turn }); };
+  if (a.readyState >= 1) ready(); else a.addEventListener('loadedmetadata', ready, { once: true });
+}
+function gsPlay(s, open) {
+  const a = GS.a; if (!a || !s.url) return;
+  const st = GN.st, mode = GS.mode;
+  gsHalt(); GS.blocked = false; GS.ended = false; GS.stage = -1;
+  const go = () => {
+    if (GS.mode !== mode) return;
+    const el = open ? 0 : gsElapsed(st);
+    try { a.currentTime = Math.max(0, Math.min(s.off + el, (a.duration || 30) - 1)); } catch (e) {}
+    gsMuffle(open ? 2 : gsStageOf(s, el));
+    const p = a.play(); if (p && p.catch) p.catch(() => { GS.blocked = true; gsFrame(); });
+  };
+  if (GS.src !== s.url) { GS.src = s.url; a.src = s.url; a.load(); a.addEventListener('loadedmetadata', go, { once: true }); }
+  else if (a.readyState >= 1) go(); else a.addEventListener('loadedmetadata', go, { once: true });
+}
+function gsTap() { const st = GN.st; gsUnlock(); if (st && st.s && (st.s.phase === 'listen' || st.s.phase === 'reveal')) gsPlay(st.s, st.s.phase === 'reveal'); }
+// keeps this device's sound in step with the host's state (called whenever the game state changes)
+function gsSync() {
+  const st = GN.st, s = st && st.phase === 'play' && st.game === 'song' ? st.s : null;
+  if (!s) { if (GS.mode) { gsHalt(); GS.mode = ''; GS.src = ''; } return; }
+  gsUnlock(); gsApplyVol();
+  const id = s.token + ':' + s.turn;
+  if (s.phase === 'prep') { if (GS.mode !== 'prep:' + id) gsLoadClip(s); }
+  else if (s.phase === 'listen') { if (GS.mode !== 'listen:' + id) { GS.mode = 'listen:' + id; gsPlay(s, false); } }
+  else if (s.phase === 'reveal') { if (GS.mode !== 'reveal:' + id) { GS.mode = 'reveal:' + id; gsPlay(s, true); } }
+  else if (GS.mode) { gsHalt(); GS.mode = ''; }
+}
+// runs four times a second: the record, the meter and the points on screen follow the clock
+function gsFrame() {
+  const st = GN.st, s = st && st.phase === 'play' && st.game === 'song' ? st.s : null; if (!s || !document.getElementById('sgDeck')) return;
+  const cfg = GS_CFG[s.cat] || GS_CFG.bw, a = GS.a, me = gnMeId();
+  let el = 0, stage = 0, playing = false;
+  if (s.phase === 'listen') {
+    el = gsElapsed(st); stage = gsStageOf(s, el); playing = el < cfg.levels[2] && !GS.blocked && !!a && !a.paused;
+    if (a && el >= cfg.levels[2] && !GS.ended) { GS.ended = true; try { a.pause(); } catch (e) {} playing = false; }
+    else if (playing && stage !== GS.stage) { GS.stage = stage; gsMuffle(stage); }
+  } else if (s.phase === 'reveal') {
+    if (a && !a.paused && a.currentTime >= s.off + 8) { try { a.pause(); } catch (e) {} }
+    playing = !!a && !a.paused && !GS.blocked;
+  }
+  const disc = document.getElementById('sgDisc'); if (disc) disc.classList.toggle('spin', playing);
+  const m = document.getElementById('sgMeter'); if (m) m.style.width = (s.phase === 'listen' ? Math.min(100, el / cfg.levels[2] * 100) : s.phase === 'reveal' ? 100 : 0) + '%';
+  document.querySelectorAll('.sg-st').forEach((c, k) => c.classList.toggle('on', s.phase === 'listen' && k === stage));
+  const w = document.getElementById('sgWorth');
+  if (w && s.phase === 'listen') { const t = (s.guesser === me ? 'Right now a correct answer is worth ' : 'A correct answer is worth ') + GS_PTS[stage] + ' pts'; if (w.textContent !== t) w.textContent = t; }
+  const tap = document.getElementById('sgTap'); if (tap) tap.classList.toggle('hidden', !GS.blocked);
+}
+function gsPick(i) {
+  const st = GN.st, s = st && st.s; if (!s || s.phase !== 'listen' || s.guesser !== gnMeId() || s.answer >= 0) return;
+  const id = s.token + ':' + s.turn; if (GS.pick && GS.pick.id === id) return;
+  GS.pick = { id, i }; gnDo('sans', { i, turn: s.turn }); gnRenderStage(true);
+}
+
+// ---- host: the game
+async function gsFetchTerm(cat, term) {
+  const c = GS_CFG[cat], ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch('https://itunes.apple.com/search?media=music&entity=song&limit=40&country=' + c.country + '&term=' + encodeURIComponent(term), { signal: ctl.signal });
+    const j = await r.json(); return j.results || [];
+  } catch (e) { return []; } finally { clearTimeout(to); }
+}
+async function gsFetchPool(cat) {
+  const c = GS_CFG[cat], lists = await Promise.all(gnShuffle(c.terms).slice(0, 10).map(t => gsFetchTerm(cat, t)));
+  const seen = {}, out = [], clean = s => String(s).replace(/\s*[\(\[][^\)\]]*[\)\]]/g, '').replace(/\s+-\s+.*$/, '').replace(/\s+/g, ' ').trim();
+  lists.forEach(l => l.forEach(r => {
+    if (!r || !GS_AUDIO_RE.test(String(r.previewUrl || '')) || !r.trackName) return;
+    if (GS_BAD.test(r.trackName) || GS_BAD.test(r.collectionName || '')) return;
+    if (!c.genre.test(r.primaryGenreName || '')) return;
+    if (cat === 'hw' && /bollywood|hindi|indian|soundtrack/i.test(r.primaryGenreName || '')) return;
+    const title = clean(r.trackName); if (title.length < 2 || title.length > 40) return;
+    const k = gnNorm(title); if (!k || seen[k]) return; seen[k] = 1;
+    const art = String(r.artworkUrl100 || '').replace('100x100', '300x300');
+    out.push({ title, artist: String(r.artistName || '').slice(0, 80), akey: gnNorm(String(r.artistName || '').split(/,|&| feat| ft\.?/i)[0]), album: gnNorm(r.collectionName || ''), year: Number(String(r.releaseDate || '').slice(0, 4)) || 0, art: GS_ART_RE.test(art) ? art : '', url: r.previewUrl });
+  }));
+  return out;
+}
+// wrong options that sound close: the same singer, the same film or album, the same years (stronger for Bollywood)
+function gsSimilar(s, x, hard) {
+  let sc = 0;
+  if (s.akey && s.akey === x.akey) sc += hard ? 4 : 2;
+  if (s.album && s.album === x.album) sc += hard ? 3 : 1;
+  if (s.year && x.year && Math.abs(s.year - x.year) <= 2) sc += hard ? 2 : 1;
+  return sc + Math.random() * (hard ? 2 : 4);
+}
+function gsBuildTurns(pool, cat, count) {
+  const hard = cat === 'bw', songs = gnShuffle(pool), turns = [];
+  for (let i = 0; i < count && i < songs.length; i++) {
+    const s = songs[i];
+    const others = pool.filter(x => x !== s && gnNorm(x.title) !== gnNorm(s.title)).map(x => ({ x, sc: gsSimilar(s, x, hard) })).sort((a, b) => b.sc - a.sc).slice(0, 3).map(o => o.x);
+    if (others.length < 3) break;
+    const opts = gnShuffle([s].concat(others));
+    turns.push({ song: s, opts, correct: opts.indexOf(s), off: 4 + Math.random() * 10 });
+  }
+  return turns;
+}
+const gsToken = () => 1 + gnRandSecure(1e9);
+function gsInit(st) {
+  const order = gnHereIds().slice(0, GN_MAX), token = gsToken();
+  st.s = { phase: 'load', order, turn: -1, total: order.length * st.settings.songRounds, round: 1, guesser: '', cat: st.settings.songCat, opts: [], url: '', off: 0, answer: -1, gain: 0, stage: 0, correct: null, token };
+  gnDeadline(st, 25); gsLoad(token, st.s.cat, st.s.total, 0);
+}
+function gsRestart(st) {
+  const s = st.s; if (!s) return;
+  const base = Math.max(0, s.turn), token = gsToken();
+  s.turn = base - 1; s.phase = 'load'; s.token = token; s.correct = null; s.answer = -1; gnDeadline(st, 25);
+  gsLoad(token, s.cat, Math.max(1, s.total - base), base);
+}
+async function gsLoad(token, cat, count, base) {
+  let turns = [];
+  try { turns = gsBuildTurns(await gsFetchPool(cat), cat, count); } catch (e) {}
+  const st = GN.st; if (!gnIsHost() || !st || st.game !== 'song' || !st.s || st.s.token !== token) return;
+  if (turns.length < Math.min(2, count)) { gnBroadcastSys('Could not load songs right now. Check the connection and try again.'); gnUpdate(x => { x.phase = 'lobby'; delete x.s; x.deadline = null; }); return; }
+  const all = new Array(base).concat(turns);
+  GN.sec = GN.sec || {}; GN.sec.song = { token, turns: all, cur: null, t0: 0 };
+  gnUpdate(x => { x.s.total = Math.min(x.s.total, all.length); gsNext(x); });
+}
+function gsNext(st) {
+  const s = st.s, sec = GN.sec && GN.sec.song; if (!s || !sec) return;
+  for (let tries = 0; tries <= s.order.length; tries++) {
+    s.turn++;
+    if (s.turn >= s.total) { gnEnd(st); return; }
+    const g = s.order[s.turn % s.order.length];
+    if (s.order.length === 1 || gnHere(g)) { s.guesser = g; break; }
+  }
+  const cur = sec.turns[s.turn]; if (!cur) { gnEnd(st); return; }
+  sec.cur = cur; s.round = Math.floor(s.turn / s.order.length) + 1;
+  s.phase = 'prep'; s.url = cur.song.url; s.off = Math.round(cur.off * 10) / 10; s.opts = cur.opts.map(o => o.title); s.answer = -1; s.gain = 0; s.stage = 0; s.correct = null;
+  gnDeadline(st, GS_PREP_SEC);
+}
+function gsListen(st) {
+  const s = st.s, sec = GN.sec && GN.sec.song; if (!s || !sec || s.phase !== 'prep') return;
+  s.phase = 'listen'; sec.t0 = Date.now();
+  gnDeadline(st, (GS_CFG[s.cat] || GS_CFG.bw).levels[2] + GS_ANS_SEC);
+}
+function gsReady(u) { const st = GN.st, s = st && st.s; if (s && s.phase === 'prep' && u === s.guesser) gnUpdate(x => gsListen(x)); }
+function gsAnswer(u, i) {
+  const st = GN.st, s = st && st.s, sec = GN.sec && GN.sec.song;
+  if (!s || !sec || !sec.cur || s.phase !== 'listen' || u !== s.guesser || !(i >= 0 && i <= 3) || s.answer >= 0) return;
+  const el = Math.max(0, (Date.now() - sec.t0) / 1000 - GS_GRACE), stage = gsStageOf(s, el), ok = i === sec.cur.correct;
+  gnUpdate(x => gsReveal(x, i, ok ? GS_PTS[stage] : 0, stage));
+}
+function gsReveal(st, i, gain, stage) {
+  const s = st.s, sec = GN.sec && GN.sec.song, cur = sec && sec.cur; if (!s || !cur) return;
+  s.phase = 'reveal'; s.answer = i; s.gain = gain; s.stage = stage;
+  s.correct = { i: cur.correct, title: cur.song.title, artist: cur.song.artist, art: cur.song.art };
+  if (gain && s.guesser) gnAddScore(st, s.guesser, gain);
+  gnDeadline(st, GS_REVEAL_SEC);
+}
+function gsTick(st) {
+  const s = st.s; if (!s) return;
+  if (s.phase === 'load') { if (Date.now() > st.deadline) { gnBroadcastSys('Could not load songs. Check the connection and try again.'); gnUpdate(x => { x.phase = 'lobby'; delete x.s; x.deadline = null; }); } return; }
+  const sec = GN.sec && GN.sec.song;
+  if (!sec || sec.token !== s.token) { gnUpdate(x => gsRestart(x)); return; }
+  if (s.phase !== 'reveal' && s.order.length > 1 && !gnHere(s.guesser)) { gnUpdate(x => gsReveal(x, -1, 0, 0)); return; }
+  if (Date.now() <= st.deadline) return;
+  if (s.phase === 'prep') gnUpdate(x => gsListen(x));
+  else if (s.phase === 'listen') gnUpdate(x => gsReveal(x, -1, 0, 0));
+  else if (s.phase === 'reveal') gnUpdate(x => gsNext(x));
+}
+
+// ---- the screen
+function gsStageHtml(st) {
+  const s = st.s, me = gnMeId(); if (!s) return '';
+  if (s.phase === 'load') return '<div class="sg"><div class="sg-load"><span class="sg-spin" aria-hidden="true"></span><div class="sg-eyebrow">Getting ready</div><div class="sg-name">Finding songs…</div></div></div>';
+  const cfg = GS_CFG[s.cat] || GS_CFG.bw, mine = s.guesser === me, gname = gnName(s.guesser), live = s.phase === 'listen', rev = s.phase === 'reveal', c = s.correct;
+  const id = s.token + ':' + s.turn, picked = GS.pick && GS.pick.id === id ? GS.pick.i : -1;
+  const can = mine && live && s.answer < 0 && picked < 0;
+  const opts = (s.opts || []).map((t, i) => {
+    let cls = 'sg-opt';
+    if (rev && c && c.i === i) cls += ' ok'; else if (rev && s.answer === i) cls += ' no'; else if (!rev && picked === i) cls += ' pick';
+    return `<button type="button" ${can ? `data-act="sans" data-v="${i}"` : 'disabled'} class="${cls}"><span class="sg-k">${i + 1}</span><span class="sg-t">${esc(t)}</span></button>`;
+  }).join('');
+  const who = mine ? 'Your turn to guess' : `${esc(gname)} is guessing`;
+  const note = rev ? '' : mine ? (live ? 'Listen, then pick the song name. The sooner, the more points.' : 'Get ready…') : `Only ${esc(gname)} can answer this one. You can listen and watch.`;
+  const stages = cfg.levels.map((L, k) => `<div class="sg-st"><b>${L}s</b><span>${GS_PTS[k]} pts</span></div>`).join('');
+  const reveal = rev && c ? `<div class="sg-rev">${c.art ? `<img src="${esc(c.art)}" alt="" width="72" height="72">` : ''}<div class="sg-revt"><div class="sg-eyebrow">${s.answer < 0 ? 'Time is up' : s.answer === c.i ? 'Correct' : 'Not this time'}</div><div class="sg-name">${esc(c.title)}</div><div class="sg-sub">${esc(c.artist)}</div></div><div class="sg-gain ${s.gain ? 'p' : ''}">${s.gain ? '+' + s.gain : '0'}</div></div>` : '';
+  return `<div class="sg">
+    <div class="sg-head"><div class="sg-eyebrow">${esc(cfg.name)} · Round ${Math.min(s.round, st.settings.songRounds)} of ${st.settings.songRounds}</div><div class="sg-name">${who}</div>${note ? `<div class="sg-sub">${note}</div>` : ''}</div>
+    <div class="sg-deck" id="sgDeck"><div class="sg-disc" id="sgDisc">${rev && c && c.art ? `<img src="${esc(c.art)}" alt="">` : ''}</div><div class="sg-arm"></div></div>
+    <div class="sg-meter"><i id="sgMeter"></i></div>
+    <div class="sg-stages">${stages}</div>
+    <div class="sg-worth" id="sgWorth">${rev ? '' : mine ? 'Get ready to listen…' : 'Get ready to listen…'}</div>
+    <button type="button" id="sgTap" data-act="sgtap" class="gnl-create sg-tap hidden"><i class="fa-solid fa-play" aria-hidden="true"></i> Tap to hear the clip</button>
+    <div class="sg-opts">${opts}</div>
+    ${reveal}
+    <div class="sg-vol"><button type="button" id="sgVolBtn" data-act="svolmute" aria-label="Mute or unmute the song">${gsVolIcon()}</button><input type="range" min="0" max="100" step="1" value="${Math.round(GS.vol * 100)}" data-svol="1" aria-label="Song volume"><span id="sgVolTxt">${Math.round(GS.vol * 100)}%</span></div>
+  </div>`;
+}
+// solo: a room of one, started straight away
+function gnSolo(cat) {
+  if (!gnTakeName()) return;
+  let c = ''; for (let i = 0; i < 5; i++) c += GN_ALPHA[gnRand(GN_ALPHA.length)];
+  gnJoin(c, true);
+  let n = 0; const iv = setInterval(() => {
+    if (++n > 80) { clearInterval(iv); return; }
+    if (GN.code === c && GN.ch && GN.st && gnIsHost() && GN.st.phase === 'lobby' && gnHereIds().length >= 1) {
+      clearInterval(iv);
+      gnUpdate(st => { st.game = 'song'; st.settings.songCat = cat === 'hw' ? 'hw' : 'bw'; st.settings.songRounds = 10; });
+      gnStart('song');
+    }
+  }, 250);
+}
+
 // a ?game=CODE link opens the room
+// ?songs=1 (the "new game" links) opens Game night on the page with Guess the Song
+(function () {
+  if (new URLSearchParams(location.search).get('songs') !== '1') return;
+  let tries = 0; const iv = setInterval(() => { if (typeof mediaDatabase !== 'undefined' && mediaDatabase.length && typeof openGames === 'function') { clearInterval(iv); openGames(); } else if (++tries > 40) clearInterval(iv); }, 300);
+})();
 (function () {
   const code = new URLSearchParams(location.search).get('game'); if (!code) return;
   let tries = 0; const iv = setInterval(() => { if (window.supabaseClient && typeof mediaDatabase !== 'undefined' && mediaDatabase.length) { clearInterval(iv); openGames(code); } else if (++tries > 40) clearInterval(iv); }, 300);

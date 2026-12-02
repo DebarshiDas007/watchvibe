@@ -42,7 +42,7 @@
   <link rel="preload" as="font" type="font/ttf" crossorigin href="/vendor/fonts/plex-mono-500.ttf">
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/vendor/fa/webfonts/fa-solid-900.woff2">
   <link rel="stylesheet" href="/theme.css?v=26">
-  <link rel="stylesheet" href="/swiss.css?v=56">
+  <link rel="stylesheet" href="/swiss.css?v=58">
   <script>try{var _t=localStorage.getItem('wv_theme');if(_t==='light'||_t==='dark')document.documentElement.dataset.theme=_t;if(_t==='light'){var _m=document.querySelector('meta[name=theme-color]');if(_m)_m.content='#f4f4f0'}}catch(e){}</script>
   <script>/* images that load late fade in instead of popping in */document.documentElement.classList.add('wv-fx');['load','error'].forEach(function(n){document.addEventListener(n,function(e){var t=e.target;if(t&&t.tagName==='IMG')t.classList.add('wv-ld')},true)});[1500,4000,9000].forEach(function(ms){setTimeout(function(){document.querySelectorAll('img[loading=lazy]:not(.wv-ld)').forEach(function(i){if(i.complete)i.classList.add('wv-ld')})},ms)})</script>
   <style>html.wv-fx img[loading=lazy]:not(.wv-ld){opacity:0}html.wv-fx img.wv-ld[loading=lazy]{animation:wvImgIn .35s ease-out}@keyframes wvImgIn{from{opacity:0}}@media (prefers-reduced-motion:reduce){html.wv-fx img[loading=lazy]:not(.wv-ld){opacity:1}html.wv-fx img.wv-ld[loading=lazy]{animation:none}}</style>
@@ -583,7 +583,7 @@
     }
     function handleAuthSubmit(e) { return handleMimiCoreEmailSubmit(e); }
 
-    document.addEventListener('visibilitychange', () => { if (document.hidden) flushUserDataToSupabaseCloud(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && typeof flushUserDataToSupabaseCloud === 'function') flushUserDataToSupabaseCloud(); });
 
     async function userSignOut() {
       try {
@@ -747,7 +747,7 @@
       <button type="button" onclick="switchTab('community')" id="desk-tab-community" class="top-nav-pill inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-2 text-[15px] lg:px-3 font-semibold text-white/70 transition hover:bg-white/[0.06] hover:text-white" title="Taste Match" aria-label="Taste Match"><i class="fa-solid fa-heart-pulse text-[13px]"></i><span class="hidden min-[1500px]:inline">Taste Match</span></button>
       <button type="button" onclick="switchTab('watchlist')" id="desk-tab-watchlist" class="top-nav-pill inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-2 text-[15px] lg:px-3 font-semibold text-white/70 transition hover:bg-white/[0.06] hover:text-white" title="Watchlist" aria-label="Watchlist"><i class="fa-solid fa-bookmark text-[13px]"></i><span class="hidden lg:inline">Watchlist</span></button>
       <button type="button" onclick="switchTab('daily')" id="top-daily" class="top-nav-pill hidden shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-2 text-[15px] font-semibold text-white/70 transition hover:bg-white/[0.06] hover:text-white lg:inline-flex lg:px-3" title="Daily Challenge" aria-label="Daily Challenge"><i class="fa-solid fa-bolt text-[13px]"></i><span class="hidden min-[1500px]:inline">Daily</span></button>
-      <button type="button" onclick="openGames()" id="top-games" class="top-nav-pill hidden shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-2 text-[15px] font-semibold text-white/70 transition hover:bg-white/[0.06] hover:text-white lg:inline-flex lg:px-3" title="Game night" aria-label="Game night"><i class="fa-solid fa-gamepad text-[13px]"></i><span class="hidden lg:inline">Games</span></button>
+      <button type="button" onclick="openGames()" id="top-games" class="top-nav-pill hidden shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-2 text-[15px] font-semibold text-white/70 transition hover:bg-white/[0.06] hover:text-white lg:inline-flex lg:px-3" title="Game night" aria-label="Game night"><i class="fa-solid fa-gamepad text-[13px]"></i><span class="hidden lg:inline">Games</span><span class="nav-new">New</span></button>
       <button type="button" onclick="toggleNavMore(event)" id="navMore" class="top-nav-pill hidden shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-2 text-[15px] font-semibold text-white/70 transition hover:bg-white/[0.06] hover:text-white md:inline-flex lg:hidden" title="More" aria-label="More" aria-haspopup="menu"><i class="fa-solid fa-ellipsis"></i></button>
     </nav>
 
@@ -4962,11 +4962,12 @@ function posterCard(item, opts) {
       seq('top10');
       put('fresh', `<div id="freshRow">${freshRowHtml(freshCands(ottAll))}</div>`);
       put('watch', watchRowHtml());
-      seq('foryou'); seq('new'); seq('bolly'); seq('south'); seq('hoichoi');
+      seq('foryou'); seq('new');
+      lazyOf('games', () => gamesCardHtml());   // the new-game banner sits near the top of the home page while Guess the Song is new
+      seq('bolly'); seq('south'); seq('hoichoi');
       lazyOf('genres', () => genreTilesHtml(H.tiles));
       lazyOf('daily', () => dailyCardHtml());
       ['acclaimed', 'mind', 'laugh'].forEach(seq);
-      lazyOf('games', () => gamesCardHtml());
       ['cry', 'action', 'scifi', 'crime', 'family', 'romance', 'gems', 'korean', 'anime', 'series', 'horror', 'history', 'regional', 'quick', 'classics', 'world', 'standup'].forEach(seq);
       setTimeout(initLazyShelves, 0);
       return parts.join('\n          ');
@@ -5663,15 +5664,15 @@ function posterCard(item, opts) {
     // the Game night card on the home page
     function gamesCardHtml() {
       return `
-        <section class="wvb wvb-games" aria-label="Game night">
-          <div class="wvb-no" aria-hidden="true">03</div>
+        <section class="wvb wvb-games wvb-song" aria-label="Game night: new game, Guess the Song">
+          <div class="wvb-no" aria-hidden="true"><i class="fa-solid fa-record-vinyl" style="font-size:.62em"></i></div>
           <div class="wvb-body">
-            <div class="wvb-eyebrow">Game night &middot; live with friends</div>
-            <h2 class="wvb-h">Movie games for friends.</h2>
-            <p class="wvb-p">Start a room, send the link and play together on phones or computers. No sign-in needed.</p>
-            <div class="wvb-games">${(typeof GN_GAMES !== 'undefined' ? Object.keys(GN_GAMES).map(g => GN_GAMES[g].name) : ['Draw the Movie', 'Movie Fibber', "Who's the Impostor?"]).map(n => `<span class="wvb-game">${esc(n)}</span>`).join('')}</div>
+            <div class="wvb-eyebrow"><span class="wvb-new">New game</span>Guess the Song &middot; solo or with friends</div>
+            <h2 class="wvb-h">Name that song.</h2>
+            <p class="wvb-p">Hear a few seconds, pick the title from four options. The faster you get it, the more points. Take turns with friends in a room, or play solo. Bollywood and Hollywood.</p>
+            <div class="wvb-games">${(typeof GN_GAMES !== 'undefined' ? Object.keys(GN_GAMES).map(g => GN_GAMES[g].name) : ['Draw the Movie', 'Movie Fibber', "Who's the Impostor?", 'Guess the Song']).map(n => `<span class="wvb-game">${esc(n)}</span>`).join('')}</div>
           </div>
-          <button type="button" onclick="openGames()" class="wvb-cta">Start a room <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+          <div class="wvb-ctas"><button type="button" onclick="openGames()" class="wvb-cta">Play now <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button><button type="button" onclick="openGames()" class="wvb-cta wvb-cta2">Start a room</button></div>
         </section>`;
     }
     // the home-page card
@@ -8802,7 +8803,7 @@ window.DYNAMIC_ACTORS = window.DYNAMIC_ACTORS || {};
     // the big catalogue (9 MB to read) starts only after the first screen has been drawn, so it cannot hold the first draw back
     requestAnimationFrame(() => setTimeout(() => { window.__painted = true; (window.requestIdleCallback || (f => setTimeout(f, 300)))(loadExtraCatalog, { timeout: 2500 }); setTimeout(() => { try { loadTitleMeta(); } catch (e) {} }, 800); }, 0));
   </script>
-  <script src="games.js?v=17" defer></script>
+  <script src="games.js?v=19" defer></script>
   <script src="hover-card.js?v=3" defer></script>
 </body>
 </html>

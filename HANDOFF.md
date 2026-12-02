@@ -855,3 +855,11 @@ Faster front page: "/" and "/index.html" no longer run through the Pages Functio
 ## v199 - 2026-12-02
 - Guess the Song: wrong options for Bollywood now come from the same singer / same film or album / same years (Hollywood milder); turntable at the top (spinning vinyl with grooves and sheen, tonearm swings onto the record while playing, album art becomes the label after the answer); volume bar (range slider + mute button, Web Audio gain so it also works on iPhone, remembered in localStorage). Cache v199.
 
+
+## v199-v202 - 2026-12-02 (Guess the Song in Game night)
+- NEW GAME in games.js: Guess the Song (key 'song', gs* functions). Turn-based: only the guesser can pick; others hear and watch; chat is locked while a clip plays. Host fetches iTunes previews (pool + 4 options, correct index only in GN.sec.song until reveal), phases load -> prep (everyone preloads, guesser says ready) -> listen (clip, points 100/60/30 by stage) -> reveal (8 s, full clip plays) -> next turn. Solo = room of one (gnSolo, 'Play solo' buttons on the Game night page). Settings songCat (bw/hw) and songRounds. State validated in gnCleanState (url must be audio-ssl.itunes.apple.com, art *.mzstatic.com).
+- Bollywood harder: clips 3/5/8 s, strong low-pass muffle (350/900 Hz), wrong options from the same singer/film/years. Hollywood 3/6/10 s, milder.
+- Styling: .sg-* in swiss.css (square borders, mono labels, site variables). Turntable with tonearm, volume bar (Web Audio gain, saved in localStorage wv_song_vol).
+- Home: new-game banner (.wvb-song) moved to 5th shelf; Games button has a New tag (.nav-new) until Game night is opened once (localStorage wv_song_seen). /song-guess now redirects to /?songs=1. Remove the New tags when it is no longer new.
+- Fix: visibilitychange handler no longer throws if the cloud-sync function is not defined yet. swiss.css v58, games.js v19, cache v202. NOT run: tests/product-sweep.js.
+
