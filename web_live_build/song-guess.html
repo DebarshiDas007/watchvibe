@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#090909">
+<title>Guess the Song | WatchVibe (prototype)</title>
+<style>
+:root{--bg:#090909;--surface:#141414;--elev:#1E1E1E;--line:#2E2E2E;--text:#FAFAF7;--text-2:#BDBDB6;--muted:#93938C;--accent:#D6502F;--accent-hover:#E5623F;--good:#22c55e;--bad:#ef4444;--gold:#facc15}
+*{box-sizing:border-box;margin:0}
+html,body{background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+body{min-height:100vh;min-height:100dvh;overflow-x:hidden}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.wrap{max-width:560px;margin:0 auto;padding:16px 16px 40px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0 14px}
+.back{font-size:14px;color:var(--text-2);padding:8px 0}
+.back:hover{color:#fff}
+.brand{font-weight:800;letter-spacing:.02em;font-size:15px}.brand b{color:var(--accent)}
+.tag{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-weight:700}
+h1{font-size:34px;line-height:1.05;margin:6px 0 10px;font-weight:800;letter-spacing:-.02em}
+.lead{color:var(--text-2);line-height:1.5;font-size:15px}
+.cats{display:grid;gap:12px;margin:22px 0}
+.cat{display:flex;align-items:center;gap:14px;text-align:left;padding:18px;border-radius:18px;background:var(--surface);border:1px solid var(--line);transition:transform .15s,border-color .15s,background .15s}
+.cat:hover{transform:translateY(-2px);border-color:var(--accent);background:var(--elev)}
+.cat .ic{flex:none;width:52px;height:52px;border-radius:14px;display:grid;place-items:center;font-size:26px;background:linear-gradient(135deg,#d6502f,#7c2a14)}
+.cat.h .ic{background:linear-gradient(135deg,#3b82f6,#1e3a8a)}
+.cat strong{display:block;font-size:18px}.cat span{color:var(--muted);font-size:13px}
+.best{font-size:12px;color:var(--gold);margin-top:3px;display:block}
+.rules{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px 16px;display:grid;gap:8px;font-size:14px;color:var(--text-2)}
+.rules div{display:flex;justify-content:space-between;gap:10px}.rules b{color:var(--text)}
+.pts{color:var(--gold);font-weight:700}
+.bar{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--text-2);margin-bottom:10px}
+.bar .score{color:var(--gold);font-weight:800;font-size:16px}
+.dots{display:flex;gap:4px;margin-bottom:14px}
+.dots i{flex:1;height:4px;border-radius:2px;background:var(--line)}
+.dots i.on{background:var(--accent)}.dots i.ok{background:var(--good)}.dots i.no{background:var(--bad)}
+.player{background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:18px;text-align:center}
+.disc{width:132px;height:132px;margin:4px auto 14px;border-radius:50%;background:radial-gradient(circle at 50% 50%,#0b0b0b 0 14%,#d6502f 15% 24%,#111 25% 100%);border:1px solid #333;display:grid;place-items:center;position:relative;overflow:hidden}
+.disc::after{content:"";position:absolute;inset:0;border-radius:50%;background:repeating-radial-gradient(circle,transparent 0 5px,rgba(255,255,255,.05) 6px 7px)}
+.disc.spin{animation:spin 2.4s linear infinite}
+.disc img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%;z-index:1}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.disc.spin{animation:none}}
+.meter{position:relative;height:10px;border-radius:5px;background:var(--elev);margin:6px 4px 8px;overflow:hidden}
+.meter i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--accent);border-radius:5px}
+.ticks{position:relative;height:16px;margin:0 4px 12px;font-size:11px;color:var(--muted)}
+.ticks span{position:absolute;transform:translateX(-50%)}.ticks span:first-child{transform:none}.ticks span:last-child{transform:translateX(-100%)}
+.listen{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.lb{padding:12px 6px;border-radius:14px;background:var(--elev);border:1px solid var(--line);transition:transform .12s,border-color .12s,background .12s;line-height:1.2}
+.lb:hover:not(:disabled){transform:translateY(-2px);border-color:var(--accent)}
+.lb:active:not(:disabled){transform:scale(.97)}
+.lb b{display:block;font-size:17px}.lb small{color:var(--gold);font-size:12px;font-weight:700}
+.lb.cur{border-color:var(--accent);background:#2a1610}
+.lb:disabled{opacity:.5;cursor:default}
+.worth{margin-top:12px;font-size:14px;color:var(--text-2);min-height:20px}
+.worth b{color:var(--gold)}
+.opts{display:grid;gap:10px;margin-top:14px}
+.opt{display:flex;align-items:center;gap:12px;text-align:left;padding:15px 16px;border-radius:16px;background:var(--surface);border:1px solid var(--line);font-size:16px;font-weight:600;transition:transform .12s,border-color .12s,background .12s;min-width:0}
+.opt .k{flex:none;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:12px;background:var(--elev);color:var(--muted)}
+.opt .t{min-width:0;overflow-wrap:anywhere}
+.opt:hover:not(:disabled){transform:translateY(-2px);border-color:var(--accent);background:var(--elev)}
+.opt:disabled{cursor:default}
+.opts.lock .opt:disabled:not(.ok):not(.no){opacity:.45}
+.opt.ok{border-color:var(--good);background:rgba(34,197,94,.14)}
+.opt.no{border-color:var(--bad);background:rgba(239,68,68,.14)}
+.hint{text-align:center;color:var(--muted);font-size:13px;margin-top:10px}
+.reveal{margin-top:14px;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:14px;display:flex;gap:14px;align-items:center}
+.reveal img{width:72px;height:72px;border-radius:12px;object-fit:cover;background:var(--elev);flex:none}
+.reveal .m{min-width:0;flex:1}.reveal .m b{display:block;overflow-wrap:anywhere}.reveal .m span{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.gain{font-weight:800;font-size:20px;white-space:nowrap}.gain.z{color:var(--bad)}.gain.p{color:var(--good)}
+.row{display:flex;gap:10px;margin-top:12px}
+.btn{flex:1;padding:14px 16px;border-radius:999px;background:var(--accent);color:#fff;font-weight:700;text-align:center;transition:transform .12s,background .12s}
+.btn:hover{background:var(--accent-hover);transform:translateY(-1px)}.btn:active{transform:scale(.98)}
+.btn.ghost{background:var(--elev);border:1px solid var(--line)}.btn.ghost:hover{background:#26262c}
+.big{font-size:64px;font-weight:800;color:var(--gold);line-height:1;margin:10px 0 4px;text-align:center}
+.center{text-align:center}
+.msg{padding:40px 10px;text-align:center;color:var(--text-2)}
+.spinner{width:34px;height:34px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent);margin:0 auto 14px;animation:spin 1s linear infinite}
+.note{margin-top:22px;font-size:11px;color:var(--muted);line-height:1.5;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><a class="back" href="/">&larr; WatchVibe</a><div class="brand">WATCH<b>VIBE</b> <span class="tag">Prototype</span></div></div>
+  <div id="app"></div>
+  <p class="note">Song clips are 30-second previews supplied by Apple Music (iTunes). Prototype: songs, points and look can change.</p>
+</div>
+<script>
+(function () {
+  'use strict';
+  var ROUNDS = 10, LEVELS = [5, 10, 15], POINTS = [100, 60, 30];
+  var CATS = {
+    bollywood: { name: 'Bollywood', sub: 'Hindi film songs', emoji: '🎬', country: 'IN', genre: /bollywood|soundtrack|hindi|indian|filmi/i,
+      terms: ['arijit singh', 'shreya ghoshal', 'a r rahman', 'kk', 'sonu nigam', 'atif aslam', 'neha kakkar', 'badshah', 'pritam', 'jubin nautiyal', 'lata mangeshkar', 'kishore kumar', 'sunidhi chauhan', 'armaan malik', 'vishal mishra', 'mohit chauhan', 'honey singh', 'diljit dosanjh'] },
+    hollywood: { name: 'Hollywood / English', sub: 'English-language hits', emoji: '🎤', country: 'US', genre: /./,
+      terms: ['taylor swift', 'ed sheeran', 'the weeknd', 'coldplay', 'queen', 'michael jackson', 'adele', 'billie eilish', 'dua lipa', 'eminem', 'the beatles', 'bruno mars', 'imagine dragons', 'rihanna', 'justin bieber', 'maroon 5', 'harry styles', 'lady gaga', 'post malone', 'linkin park'] }
+  };
+  var BAD = /remix|karaoke|instrumental|\blive\b|cover|version|mashup|lofi|lo-fi|slowed|reverb|tribute|acoustic|sped up|8d|edit\b|reprise|unplugged/i;
+  var app = document.getElementById('app');
+  var audio = new Audio(); audio.preload = 'auto';
+  var G = null, stopTimer = 0, tickTimer = 0;
+
+  function $(s, r) { return (r || document).querySelector(s); }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  function norm(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+  function clean(s) { return String(s).replace(/\s*[\(\[][^\)\]]*[\)\]]/g, '').replace(/\s+-\s+.*$/, '').replace(/\s+/g, ' ').trim(); }
+  function best(cat) { try { return Number(localStorage.getItem('wv_song_best_' + cat)) || 0; } catch (e) { return 0; } }
+  function saveBest(cat, v) { try { if (v > best(cat)) localStorage.setItem('wv_song_best_' + cat, String(v)); } catch (e) {} }
+  function safeImg(u) { return /^https:\/\/[a-z0-9-]+\.mzstatic\.com\//i.test(u || '') ? u : ''; }
+  function safeAudio(u) { return /^https:\/\/audio-ssl\.itunes\.apple\.com\//i.test(u || '') ? u : ''; }
+  function stop() { clearTimeout(stopTimer); clearInterval(tickTimer); try { audio.pause(); } catch (e) {} var d = $('.disc'); if (d) d.classList.remove('spin'); }
+
+  // ---------- data
+  function fetchTerm(cat, term) {
+    var c = CATS[cat];
+    var url = 'https://itunes.apple.com/search?media=music&entity=song&limit=40&country=' + c.country + '&term=' + encodeURIComponent(term);
+    var ctl = new AbortController(); var to = setTimeout(function () { ctl.abort(); }, 8000);
+    return fetch(url, { signal: ctl.signal }).then(function (r) { return r.json(); }).then(function (j) { clearTimeout(to); return j.results || []; }).catch(function () { clearTimeout(to); return []; });
+  }
+  function loadPool(cat) {
+    var c = CATS[cat];
+    var terms = shuffle(c.terms).slice(0, 8);
+    return Promise.all(terms.map(function (t) { return fetchTerm(cat, t); })).then(function (lists) {
+      var seen = {}, out = [];
+      lists.forEach(function (l) { l.forEach(function (r) {
+        if (!r.previewUrl || !safeAudio(r.previewUrl) || !r.trackName) return;
+        if (BAD.test(r.trackName) || BAD.test(r.collectionName || '')) return;
+        if (!c.genre.test(r.primaryGenreName || '')) return;
+        if (cat === 'hollywood' && /bollywood|hindi|indian|soundtrack/i.test(r.primaryGenreName || '')) return;
+        var title = clean(r.trackName); if (title.length < 2 || title.length > 40) return;
+        var k = norm(title); if (!k || seen[k]) return; seen[k] = 1;
+        out.push({ title: title, artist: String(r.artistName || '').slice(0, 80), art: safeImg(String(r.artworkUrl100 || '').replace('100x100', '300x300')), url: r.previewUrl });
+      }); });
+      return out;
+    });
+  }
+  function buildRounds(pool) {
+    var songs = shuffle(pool), rounds = [];
+    for (var i = 0; i < ROUNDS && i < songs.length; i++) {
+      var s = songs[i], others = shuffle(pool.filter(function (x) { return x !== s && norm(x.title) !== norm(s.title); })).slice(0, 3);
+      if (others.length < 3) break;
+      var opts = shuffle([s].concat(others));
+      rounds.push({ song: s, opts: opts, correct: opts.indexOf(s) });
+    }
+    return rounds;
+  }
+
+  // ---------- screens
+  function home() {
+    stop(); G = null; app.textContent = '';
+    app.appendChild(el('div', 'tag', 'New game'));
+    app.appendChild(el('h1', '', 'Guess the Song'));
+    app.appendChild(el('p', 'lead', 'Listen to a short clip, then pick the right song name from four options. Guess it fast, score more.'));
+    var cats = el('div', 'cats');
+    ['bollywood', 'hollywood'].forEach(function (k) {
+      var c = CATS[k], b = el('button', 'cat' + (k === 'hollywood' ? ' h' : ''));
+      b.type = 'button'; b.setAttribute('data-cat', k);
+      b.appendChild(el('div', 'ic', c.emoji));
+      var d = el('div'); d.appendChild(el('strong', '', c.name)); d.appendChild(el('span', '', c.sub));
+      if (best(k)) d.appendChild(el('span', 'best', 'Your best: ' + best(k) + ' pts'));
+      b.appendChild(d); cats.appendChild(b);
+    });
+    app.appendChild(cats);
+    var r = el('div', 'rules');
+    LEVELS.forEach(function (sec, i) { var d = el('div'); d.appendChild(el('span', '', 'Guess after hearing ' + sec + ' seconds')); d.appendChild(el('b', 'pts', POINTS[i] + ' pts')); r.appendChild(d); });
+    r.appendChild(el('div', '', '10 songs a game. A wrong answer scores 0. Replay the clip as often as you like; points depend on the longest clip you listened to.'));
+    app.appendChild(r);
+  }
+  function loading(text) { app.textContent = ''; var m = el('div', 'msg'); m.appendChild(el('div', 'spinner')); m.appendChild(el('div', '', text)); app.appendChild(m); }
+  function fail(msg) {
+    app.textContent = ''; var m = el('div', 'msg'); m.appendChild(el('p', '', msg));
+    var row = el('div', 'row'); var b = el('button', 'btn', 'Back'); b.type = 'button'; b.setAttribute('data-act', 'home'); row.appendChild(b); m.appendChild(row); app.appendChild(m);
+  }
+  function start(cat) {
+    loading('Finding songs…');
+    loadPool(cat).then(function (pool) {
+      var rounds = buildRounds(pool);
+      if (rounds.length < 5) { fail('Could not load enough songs right now. Check your connection and try again.'); return; }
+      G = { cat: cat, rounds: rounds, i: 0, score: 0, results: [], level: -1, answered: false };
+      round();
+    });
+  }
+  function round() {
+    stop(); var R = G.rounds[G.i]; G.level = -1; G.answered = false;
+    app.textContent = '';
+    var bar = el('div', 'bar'); bar.appendChild(el('span', '', CATS[G.cat].name + ' · Song ' + (G.i + 1) + ' of ' + G.rounds.length));
+    bar.appendChild(el('span', 'score', G.score + ' pts')); app.appendChild(bar);
+    var dots = el('div', 'dots'); G.rounds.forEach(function (_, i) { var d = el('i'); if (G.results[i] === 1) d.className = 'ok'; else if (G.results[i] === 0) d.className = 'no'; else if (i === G.i) d.className = 'on'; dots.appendChild(d); }); app.appendChild(dots);
+    var p = el('div', 'player');
+    p.appendChild(el('div', 'disc'));
+    var meter = el('div', 'meter'); meter.appendChild(el('i')); p.appendChild(meter);
+    var ticks = el('div', 'ticks'); [0, 5, 10, 15].forEach(function (s) { var t = el('span', '', s + 's'); t.style.left = (s / 15 * 100) + '%'; ticks.appendChild(t); }); p.appendChild(ticks);
+    var lis = el('div', 'listen');
+    LEVELS.forEach(function (sec, i) { var b = el('button', 'lb'); b.type = 'button'; b.setAttribute('data-listen', String(i)); b.appendChild(el('b', '', '▶ ' + sec + 's')); b.appendChild(el('small', '', POINTS[i] + ' pts')); lis.appendChild(b); });
+    p.appendChild(lis);
+    p.appendChild(el('div', 'worth', 'Tap a clip length to start listening.'));
+    app.appendChild(p);
+    var opts = el('div', 'opts');
+    R.opts.forEach(function (o, i) { var b = el('button', 'opt'); b.type = 'button'; b.disabled = true; b.setAttribute('data-opt', String(i)); b.appendChild(el('span', 'k', String(i + 1))); b.appendChild(el('span', 't', o.title)); opts.appendChild(b); });
+    app.appendChild(opts);
+    app.appendChild(el('div', 'hint', 'Listen first, then choose. Longer clips are worth fewer points.'));
+    var row = el('div', 'row'); var sk = el('button', 'btn ghost', 'Skip this song'); sk.type = 'button'; sk.setAttribute('data-act', 'skip'); row.appendChild(sk); app.appendChild(row);
+    audio.src = R.song.url; audio.load();
+  }
+  function listen(i) {
+    if (!G || G.answered) return;
+    var R = G.rounds[G.i], len = LEVELS[i];
+    stop();
+    try { audio.currentTime = 0; } catch (e) {}
+    var pr = audio.play(); if (pr && pr.catch) pr.catch(function () { var w = $('.worth'); if (w) w.textContent = 'Your browser blocked the sound. Tap again.'; });
+    if (i > G.level) G.level = i;
+    $('.disc').classList.add('spin');
+    var bars = document.querySelectorAll('.lb'); bars.forEach(function (b, k) { b.classList.toggle('cur', k === i); });
+    var w = $('.worth'); w.textContent = ''; w.appendChild(document.createTextNode('Counting as ' + LEVELS[G.level] + 's: worth ')); w.appendChild(el('b', '', POINTS[G.level] + ' pts'));
+    document.querySelectorAll('.opt').forEach(function (b) { b.disabled = false; });
+    var fill = $('.meter i'), t0 = Date.now();
+    tickTimer = setInterval(function () { var s = (Date.now() - t0) / 1000; fill.style.width = Math.min(100, s / 15 * 100) + '%'; }, 80);
+    stopTimer = setTimeout(function () { stop(); fill.style.width = (len / 15 * 100) + '%'; }, len * 1000);
+  }
+  function answer(i) {
+    if (!G || G.answered || G.level < 0) return;
+    G.answered = true; stop();
+    var R = G.rounds[G.i], ok = i === R.correct, gain = ok ? POINTS[G.level] : 0;
+    G.score += gain; G.results[G.i] = ok ? 1 : 0; reveal(i, gain);
+  }
+  function reveal(chosen, gain) {
+    var R = G.rounds[G.i];
+    var opts = document.querySelectorAll('.opt');
+    $('.opts').classList.add('lock');
+    opts.forEach(function (b, k) { b.disabled = true; if (k === R.correct) b.classList.add('ok'); else if (k === chosen) b.classList.add('no'); });
+    document.querySelectorAll('.lb').forEach(function (b) { b.disabled = true; });
+    var hint = $('.hint'); if (hint) hint.remove(); var sk = $('[data-act="skip"]'); if (sk) sk.parentNode.remove();
+    $('.bar .score').textContent = G.score + ' pts';
+    var disc = $('.disc'); if (R.song.art) { var im = el('img'); im.alt = ''; im.src = R.song.art; disc.appendChild(im); }
+    var rv = el('div', 'reveal');
+    if (R.song.art) { var a = el('img'); a.alt = ''; a.src = R.song.art; rv.appendChild(a); }
+    var m = el('div', 'm'); m.appendChild(el('b', '', R.song.title)); m.appendChild(el('span', '', R.song.artist)); rv.appendChild(m);
+    rv.appendChild(el('div', 'gain ' + (gain ? 'p' : 'z'), gain ? '+' + gain : '0'));
+    app.appendChild(rv);
+    var row = el('div', 'row');
+    var pl = el('button', 'btn ghost', '▶ Hear the preview'); pl.type = 'button'; pl.setAttribute('data-act', 'full'); row.appendChild(pl);
+    var last = G.i + 1 >= G.rounds.length;
+    var nx = el('button', 'btn', last ? 'See my score' : 'Next song'); nx.type = 'button'; nx.setAttribute('data-act', 'next'); row.appendChild(nx);
+    app.appendChild(row);
+    nx.focus({ preventScroll: true });
+  }
+  function done() {
+    stop(); var c = G.cat, right = G.results.filter(function (x) { return x === 1; }).length, prev = best(c); saveBest(c, G.score);
+    app.textContent = '';
+    app.appendChild(el('div', 'tag center', CATS[c].name));
+    app.appendChild(el('h1', 'center', 'Game over'));
+    app.appendChild(el('div', 'big', String(G.score)));
+    app.appendChild(el('p', 'lead center', 'points · ' + right + ' of ' + G.rounds.length + ' songs guessed' + (G.score > prev && prev ? ' · New best!' : '')));
+    var row = el('div', 'row');
+    var a = el('button', 'btn', 'Play again'); a.type = 'button'; a.setAttribute('data-cat', c); row.appendChild(a);
+    var b = el('button', 'btn ghost', 'Change category'); b.type = 'button'; b.setAttribute('data-act', 'home'); row.appendChild(b);
+    app.appendChild(row);
+    var sh = el('div', 'row'); var s = el('button', 'btn ghost', 'Share my score'); s.type = 'button'; s.setAttribute('data-act', 'share'); sh.appendChild(s); app.appendChild(sh);
+  }
+
+  // ---------- events (delegated, nothing from outside goes into HTML)
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t) return;
+    if (t.hasAttribute('data-cat')) { start(t.getAttribute('data-cat')); return; }
+    if (t.hasAttribute('data-listen')) { listen(Number(t.getAttribute('data-listen'))); return; }
+    if (t.hasAttribute('data-opt')) { answer(Number(t.getAttribute('data-opt'))); return; }
+    var act = t.getAttribute('data-act');
+    if (act === 'home') home();
+    else if (act === 'skip') { if (G && !G.answered) { G.answered = true; stop(); G.results[G.i] = 0; reveal(-1, 0); } }
+    else if (act === 'next') { if (G.i + 1 >= G.rounds.length) done(); else { G.i++; round(); } }
+    else if (act === 'full') { stop(); try { audio.currentTime = 0; } catch (x) {} audio.play().catch(function () {}); $('.disc').classList.add('spin'); stopTimer = setTimeout(stop, 30000); }
+    else if (act === 'share') {
+      var txt = 'I scored ' + G.score + ' pts in Guess the Song (' + CATS[G.cat].name + ') on WatchVibe. Can you beat me? https://watchvibe.app/song-guess.html';
+      if (navigator.share) navigator.share({ text: txt }).catch(function () {});
+      else if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { t.textContent = 'Copied!'; });
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (!G || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^[1-4]$/.test(e.key)) { var b = $('[data-opt="' + (Number(e.key) - 1) + '"]'); if (b && !b.disabled) b.click(); }
+  });
+  audio.addEventListener('ended', function () { stop(); });
+  home();
+})();
+</script>
+</body>
+</html>

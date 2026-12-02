@@ -839,3 +839,7 @@ Faster front page: "/" and "/index.html" no longer run through the Pages Functio
 ## v195 - 2026-12-01
 - Person window: biographies were cut at 520 characters mid-sentence with an ellipsis. Now up to about 1100 characters, always ending on a full sentence (bioTidy in index.html); paragraphs kept. Cache v195.
 
+
+## v196 - 2026-12-02
+- PROTOTYPE: Guess the Song (web_live_build/song-guess.html, not linked from the app, noindex). Bollywood or Hollywood/English, 10 songs, 4 options, listen 5/10/15 s for 100/60/30 pts. Clips = 30 s iTunes Search previews fetched in the browser. _headers: added itunes.apple.com (connect-src), audio-ssl.itunes.apple.com (media-src), *.mzstatic.com (img-src). Not yet in Game night or the nav. Cache v196.
+
