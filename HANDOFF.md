@@ -863,3 +863,8 @@ Faster front page: "/" and "/index.html" no longer run through the Pages Functio
 - Home: new-game banner (.wvb-song) moved to 5th shelf; Games button has a New tag (.nav-new) until Game night is opened once (localStorage wv_song_seen). /song-guess now redirects to /?songs=1. Remove the New tags when it is no longer new.
 - Fix: visibilitychange handler no longer throws if the cloud-sync function is not defined yet. swiss.css v58, games.js v19, cache v202. NOT run: tests/product-sweep.js.
 
+
+## v203 - 2026-12-02
+- Guess the Song timing: the guesser's tap now carries 'el' (the time its own screen showed); the host uses max(min(el, host clock), host clock - 2 s) (gsAnswerTime, GS_LAG), so a slow link is not punished and nobody can claim more than 2 s of lag. Without a report (old page) it falls back to host clock - 0.5 s.
+- Tested with two tabs: host leaves mid-clip -> the other player becomes host in about 5-7 s, game carries on (the departed player's turns are skipped), the new host answered a turn for 100 pts, and a game with a lone survivor ran to the end screen. Product sweep (tests/product-sweep.js, served from a local copy of dist/ with the real CSP): problems [] at 375, 768 and 1440; Game night landing and the song screen have no sideways scroll at all three widths. games.js v20, cache v203.
+

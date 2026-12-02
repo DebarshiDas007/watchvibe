@@ -536,7 +536,7 @@ function gnAct(u, p) {
   if (st.game === 'draw' && p.a === 'pick') gdPick(u, p.i);
   if (st.game === 'fib') { if (p.a === 'fib') gfFib(u, p.text); if (p.a === 'vote') gfVote(u, p.k); }
   if (st.game === 'imp') { if (p.a === 'clue') giClue(u, p.text); if (p.a === 'ready') giReady(u); if (p.a === 'vote') giVote(u, p.target); if (p.a === 'guess') giGuess(u, p.id); }
-  if (st.game === 'song' && st.s && Number(p.turn) === st.s.turn) { if (p.a === 'sready') gsReady(u); if (p.a === 'sans') gsAnswer(u, Number(p.i)); }
+  if (st.game === 'song' && st.s && Number(p.turn) === st.s.turn) { if (p.a === 'sready') gsReady(u); if (p.a === 'sans') gsAnswer(u, Number(p.i), p.el); }
 }
 function gnDo(a, extra) { gnSend(Object.assign({ t: 'act', a }, extra || {})); }
 // buttons carry their value in data attributes: nothing a player typed or chose ever becomes code
@@ -1449,7 +1449,7 @@ function gnWhatsApp() { window.open('https://wa.me/?text=' + encodeURIComponent(
 // Solo is the same game in a room of one. The right answer stays on the host's device until the reveal.
 // Clips are Apple (iTunes) 30-second previews, loaded by the host; every device plays the same clip at the same moment.
 // Bollywood is harder: shorter clips, a more muffled sound at first, and wrong options from the same singer, film or years.
-const GS_PTS = [100, 60, 30], GS_ANS_SEC = 12, GS_REVEAL_SEC = 8, GS_PREP_SEC = 7, GS_GRACE = 0.5;
+const GS_PTS = [100, 60, 30], GS_ANS_SEC = 12, GS_REVEAL_SEC = 8, GS_PREP_SEC = 7, GS_GRACE = 0.5, GS_LAG = 2;
 const GS_AUDIO_RE = /^https:\/\/audio-ssl\.itunes\.apple\.com\/[A-Za-z0-9_\-\/.%]+$/;
 const GS_ART_RE = /^https:\/\/[a-z0-9-]+\.mzstatic\.com\/[A-Za-z0-9_\-\/.%]+$/i;
 const GS_BAD = /remix|karaoke|instrumental|\blive\b|cover|version|mashup|lofi|lo-fi|slowed|reverb|tribute|acoustic|sped up|8d|edit\b|reprise|unplugged/i;
@@ -1557,7 +1557,8 @@ function gsFrame() {
 function gsPick(i) {
   const st = GN.st, s = st && st.s; if (!s || s.phase !== 'listen' || s.guesser !== gnMeId() || s.answer >= 0) return;
   const id = s.token + ':' + s.turn; if (GS.pick && GS.pick.id === id) return;
-  GS.pick = { id, i }; gnDo('sans', { i, turn: s.turn }); gnRenderStage(true);
+  // "el" is the time this player's own screen showed when they tapped (what they see is what they get); the host checks it against its own clock
+  GS.pick = { id, i }; gnDo('sans', { i, turn: s.turn, el: Math.round(gsElapsed(st) * 1000) }); gnRenderStage(true);
 }
 
 // ---- host: the game
@@ -1642,10 +1643,16 @@ function gsListen(st) {
   gnDeadline(st, (GS_CFG[s.cat] || GS_CFG.bw).levels[2] + GS_ANS_SEC);
 }
 function gsReady(u) { const st = GN.st, s = st && st.s; if (s && s.phase === 'prep' && u === s.guesser) gnUpdate(x => gsListen(x)); }
-function gsAnswer(u, i) {
+// Time for the points: the guesser's own clock (what their screen showed) is trusted, but never less than the host's clock minus GS_LAG
+// seconds, so a slow connection is not punished, and nobody can claim to have answered earlier than the network could explain.
+function gsAnswerTime(hostEl, rep) {
+  if (!isFinite(rep) || rep < 0) return Math.max(0, hostEl - GS_GRACE);   // no report (an old page): the host's clock minus a little
+  return Math.max(0, Math.max(Math.min(rep, hostEl), hostEl - GS_LAG));
+}
+function gsAnswer(u, i, repMs) {
   const st = GN.st, s = st && st.s, sec = GN.sec && GN.sec.song;
   if (!s || !sec || !sec.cur || s.phase !== 'listen' || u !== s.guesser || !(i >= 0 && i <= 3) || s.answer >= 0) return;
-  const el = Math.max(0, (Date.now() - sec.t0) / 1000 - GS_GRACE), stage = gsStageOf(s, el), ok = i === sec.cur.correct;
+  const hostEl = (Date.now() - sec.t0) / 1000, el = gsAnswerTime(hostEl, repMs == null ? NaN : Number(repMs) / 1000), stage = gsStageOf(s, el), ok = i === sec.cur.correct;
   gnUpdate(x => gsReveal(x, i, ok ? GS_PTS[stage] : 0, stage));
 }
 function gsReveal(st, i, gain, stage) {
