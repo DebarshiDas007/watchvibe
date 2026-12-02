@@ -49,8 +49,7 @@ h1{font-size:34px;line-height:1.05;margin:6px 0 10px;font-weight:800;letter-spac
 .ticks span{position:absolute;transform:translateX(-50%)}.ticks span:first-child{transform:none}.ticks span:last-child{transform:translateX(-100%)}
 .listen{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .lb{padding:12px 6px;border-radius:14px;background:var(--elev);border:1px solid var(--line);transition:transform .12s,border-color .12s,background .12s;line-height:1.2}
-.lb:hover:not(:disabled){transform:translateY(-2px);border-color:var(--accent)}
-.lb:active:not(:disabled){transform:scale(.97)}
+.lb{cursor:default;opacity:.55}.lb.cur{opacity:1}
 .lb b{display:block;font-size:17px}.lb small{color:var(--gold);font-size:12px;font-weight:700}
 .lb.cur{border-color:var(--accent);background:#2a1610}
 .lb:disabled{opacity:.5;cursor:default}
@@ -165,8 +164,8 @@ h1{font-size:34px;line-height:1.05;margin:6px 0 10px;font-weight:800;letter-spac
     });
     app.appendChild(cats);
     var r = el('div', 'rules');
-    LEVELS.forEach(function (sec, i) { var d = el('div'); d.appendChild(el('span', '', 'Guess after hearing ' + sec + ' seconds')); d.appendChild(el('b', 'pts', POINTS[i] + ' pts')); r.appendChild(d); });
-    r.appendChild(el('div', '', '10 songs a game. A wrong answer scores 0. Replay the clip as often as you like; points depend on the longest clip you listened to.'));
+    LEVELS.forEach(function (sec, i) { var d = el('div'); d.appendChild(el('span', '', i === 0 ? 'Right in the first 5 seconds' : 'Still guessing at ' + sec + ' seconds')); d.appendChild(el('b', 'pts', POINTS[i] + ' pts')); r.appendChild(d); });
+    r.appendChild(el('div', '', '10 songs a game. The clip starts by itself and keeps playing, and the points drop every 5 seconds (up to 15). A wrong answer scores 0.'));
     app.appendChild(r);
   }
   function loading(text) { app.textContent = ''; var m = el('div', 'msg'); m.appendChild(el('div', 'spinner')); m.appendChild(el('div', '', text)); app.appendChild(m); }
@@ -184,7 +183,7 @@ h1{font-size:34px;line-height:1.05;margin:6px 0 10px;font-weight:800;letter-spac
     });
   }
   function round() {
-    stop(); var R = G.rounds[G.i]; G.level = -1; G.answered = false;
+    stop(); var R = G.rounds[G.i]; G.level = -1; G.answered = false; G.ended = false;
     app.textContent = '';
     var bar = el('div', 'bar'); bar.appendChild(el('span', '', CATS[G.cat].name + ' · Song ' + (G.i + 1) + ' of ' + G.rounds.length));
     bar.appendChild(el('span', 'score', G.score + ' pts')); app.appendChild(bar);
@@ -194,36 +193,55 @@ h1{font-size:34px;line-height:1.05;margin:6px 0 10px;font-weight:800;letter-spac
     var meter = el('div', 'meter'); meter.appendChild(el('i')); p.appendChild(meter);
     var ticks = el('div', 'ticks'); [0, 5, 10, 15].forEach(function (s) { var t = el('span', '', s + 's'); t.style.left = (s / 15 * 100) + '%'; ticks.appendChild(t); }); p.appendChild(ticks);
     var lis = el('div', 'listen');
-    LEVELS.forEach(function (sec, i) { var b = el('button', 'lb'); b.type = 'button'; b.setAttribute('data-listen', String(i)); b.appendChild(el('b', '', '▶ ' + sec + 's')); b.appendChild(el('small', '', POINTS[i] + ' pts')); lis.appendChild(b); });
+    LEVELS.forEach(function (sec, i) { var b = el('div', 'lb'); b.setAttribute('data-stage', String(i)); b.appendChild(el('b', '', 'Up to ' + sec + 's')); b.appendChild(el('small', '', POINTS[i] + ' pts')); lis.appendChild(b); });
     p.appendChild(lis);
-    p.appendChild(el('div', 'worth', 'Tap a clip length to start listening.'));
+    p.appendChild(el('div', 'worth', 'Loading the clip…'));
+    var rp = el('button', 'btn ghost', '↻ Replay the clip'); rp.type = 'button'; rp.setAttribute('data-act', 'replay'); rp.style.display = 'none'; rp.style.marginTop = '12px'; rp.style.width = '100%'; p.appendChild(rp);
     app.appendChild(p);
     var opts = el('div', 'opts');
     R.opts.forEach(function (o, i) { var b = el('button', 'opt'); b.type = 'button'; b.disabled = true; b.setAttribute('data-opt', String(i)); b.appendChild(el('span', 'k', String(i + 1))); b.appendChild(el('span', 't', o.title)); opts.appendChild(b); });
     app.appendChild(opts);
-    app.appendChild(el('div', 'hint', 'Listen first, then choose. Longer clips are worth fewer points.'));
+    app.appendChild(el('div', 'hint', 'The song plays by itself. The longer you wait, the fewer points: 100, then 60, then 30.'));
     var row = el('div', 'row'); var sk = el('button', 'btn ghost', 'Skip this song'); sk.type = 'button'; sk.setAttribute('data-act', 'skip'); row.appendChild(sk); app.appendChild(row);
+    G.t0 = 0; G.live = false;
     audio.src = R.song.url; audio.load();
+    var pr = audio.play();
+    if (pr && pr.catch) pr.catch(function () { var w = $('.worth'); if (w) w.textContent = 'Your browser blocked the sound. Tap the button to start.'; var b = $('[data-act="replay"]'); if (b) { b.style.display = ''; b.textContent = '▶ Start the clip'; b.setAttribute('data-act', 'begin'); } });
   }
-  function listen(i) {
-    if (!G || G.answered) return;
-    var R = G.rounds[G.i], len = LEVELS[i];
-    stop();
-    try { audio.currentTime = 0; } catch (e) {}
-    var pr = audio.play(); if (pr && pr.catch) pr.catch(function () { var w = $('.worth'); if (w) w.textContent = 'Your browser blocked the sound. Tap again.'; });
-    if (i > G.level) G.level = i;
-    $('.disc').classList.add('spin');
-    var bars = document.querySelectorAll('.lb'); bars.forEach(function (b, k) { b.classList.toggle('cur', k === i); });
-    var w = $('.worth'); w.textContent = ''; w.appendChild(document.createTextNode('Counting as ' + LEVELS[G.level] + 's: worth ')); w.appendChild(el('b', '', POINTS[G.level] + ' pts'));
+  // The clip starts by itself: points are 100 for the first 5 s, 60 up to 10 s, 30 up to 15 s, then it stops (a wrong or late answer still scores per the stage).
+  function lvlNow() { if (!G.t0) return 0; var s = (Date.now() - G.t0) / 1000; return s < LEVELS[0] ? 0 : s < LEVELS[1] ? 1 : 2; }
+  function paintStage() {
+    var lv = G.ended ? 2 : lvlNow();
+    document.querySelectorAll('.lb').forEach(function (b, k) { b.classList.toggle('cur', k === lv); });
+    var w = $('.worth'); if (!w) return;
+    w.textContent = ''; w.appendChild(document.createTextNode('Right now a correct answer is worth ')); w.appendChild(el('b', '', POINTS[lv] + ' pts'));
+  }
+  function beginClip() {
+    if (!G || G.answered || G.live || G.t0) return;
+    G.live = true; G.ended = false; G.t0 = Date.now();
+    var d = $('.disc'); if (d) d.classList.add('spin');
     document.querySelectorAll('.opt').forEach(function (b) { b.disabled = false; });
-    var fill = $('.meter i'), t0 = Date.now();
-    tickTimer = setInterval(function () { var s = (Date.now() - t0) / 1000; fill.style.width = Math.min(100, s / 15 * 100) + '%'; }, 80);
-    stopTimer = setTimeout(function () { stop(); fill.style.width = (len / 15 * 100) + '%'; }, len * 1000);
+    var rp = $('[data-act="replay"]'); if (rp) rp.style.display = 'none';
+    paintStage();
+    var fill = $('.meter i');
+    tickTimer = setInterval(function () {
+      var s = (Date.now() - G.t0) / 1000; fill.style.width = Math.min(100, s / 15 * 100) + '%'; paintStage();
+      if (s >= LEVELS[2]) { G.ended = true; G.live = false; clearInterval(tickTimer); try { audio.pause(); } catch (e) {} if (d) d.classList.remove('spin'); paintStage(); var r2 = $('[data-act="replay"]'); if (r2) { r2.style.display = ''; r2.textContent = '↻ Replay the clip (still 30 pts)'; } }
+    }, 80);
+  }
+  function replay() {
+    if (!G || G.answered) return;
+    stop(); G.live = false; G.ended = true;
+    try { audio.currentTime = 0; } catch (e) {}
+    audio.play().catch(function () {});
+    var d = $('.disc'); if (d) d.classList.add('spin');
+    stopTimer = setTimeout(stop, LEVELS[2] * 1000);
   }
   function answer(i) {
-    if (!G || G.answered || G.level < 0) return;
+    if (!G || G.answered || !G.t0) return;
+    var lv = G.ended ? 2 : lvlNow();
     G.answered = true; stop();
-    var R = G.rounds[G.i], ok = i === R.correct, gain = ok ? POINTS[G.level] : 0;
+    var R = G.rounds[G.i], ok = i === R.correct, gain = ok ? POINTS[lv] : 0;
     G.score += gain; G.results[G.i] = ok ? 1 : 0; reveal(i, gain);
   }
   function reveal(chosen, gain) {
@@ -265,10 +283,11 @@ h1{font-size:34px;line-height:1.05;margin:6px 0 10px;font-weight:800;letter-spac
   document.addEventListener('click', function (e) {
     var t = e.target.closest('button'); if (!t) return;
     if (t.hasAttribute('data-cat')) { start(t.getAttribute('data-cat')); return; }
-    if (t.hasAttribute('data-listen')) { listen(Number(t.getAttribute('data-listen'))); return; }
     if (t.hasAttribute('data-opt')) { answer(Number(t.getAttribute('data-opt'))); return; }
     var act = t.getAttribute('data-act');
     if (act === 'home') home();
+    else if (act === 'replay') replay();
+    else if (act === 'begin') { audio.play().catch(function () {}); }
     else if (act === 'skip') { if (G && !G.answered) { G.answered = true; stop(); G.results[G.i] = 0; reveal(-1, 0); } }
     else if (act === 'next') { if (G.i + 1 >= G.rounds.length) done(); else { G.i++; round(); } }
     else if (act === 'full') { stop(); try { audio.currentTime = 0; } catch (x) {} audio.play().catch(function () {}); $('.disc').classList.add('spin'); stopTimer = setTimeout(stop, 30000); }
@@ -283,6 +302,7 @@ h1{font-size:34px;line-height:1.05;margin:6px 0 10px;font-weight:800;letter-spac
     if (/^[1-4]$/.test(e.key)) { var b = $('[data-opt="' + (Number(e.key) - 1) + '"]'); if (b && !b.disabled) b.click(); }
   });
   audio.addEventListener('ended', function () { stop(); });
+  audio.addEventListener('playing', function () { beginClip(); });
   home();
 })();
 </script>
