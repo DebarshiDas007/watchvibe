@@ -89,7 +89,9 @@ h1{font-size:34px;line-height:1.05;margin:6px 0 10px;font-weight:800;letter-spac
 <script>
 (function () {
   'use strict';
-  var ROUNDS = 10, LEVELS = [5, 10, 15], POINTS = [100, 60, 30];
+  var ROUNDS = 10, LEVELS = [3, 6, 10], POINTS = [100, 60, 30], MAXS = 10;
+  // How muffled the sound is in each stage (low-pass filter, Hz). Bollywood is harder: the words are hard to make out until the last stage.
+  var MUFFLE = { bollywood: [450, 1100, 22000], hollywood: [1100, 2800, 22000] };
   var CATS = {
     bollywood: { name: 'Bollywood', sub: 'Hindi film songs', emoji: '🎬', country: 'IN', genre: /bollywood|soundtrack|hindi|indian|filmi/i,
       terms: ['arijit singh', 'shreya ghoshal', 'a r rahman', 'kk', 'sonu nigam', 'atif aslam', 'neha kakkar', 'badshah', 'pritam', 'jubin nautiyal', 'lata mangeshkar', 'kishore kumar', 'sunidhi chauhan', 'armaan malik', 'vishal mishra', 'mohit chauhan', 'honey singh', 'diljit dosanjh'] },
@@ -98,7 +100,20 @@ h1{font-size:34px;line-height:1.05;margin:6px 0 10px;font-weight:800;letter-spac
   };
   var BAD = /remix|karaoke|instrumental|\blive\b|cover|version|mashup|lofi|lo-fi|slowed|reverb|tribute|acoustic|sped up|8d|edit\b|reprise|unplugged/i;
   var app = document.getElementById('app');
-  var audio = new Audio(); audio.preload = 'auto';
+  var audio = new Audio(); audio.crossOrigin = 'anonymous'; audio.preload = 'auto';
+  var ac = null, filt = null;
+  function setupAudio() {
+    if (ac) { try { if (ac.state === 'suspended') ac.resume(); } catch (e) {} return; }
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      ac = new AC(); filt = ac.createBiquadFilter(); filt.type = 'lowpass'; filt.Q.value = 0.7; filt.frequency.value = 22000;
+      ac.createMediaElementSource(audio).connect(filt); filt.connect(ac.destination);
+    } catch (e) { ac = null; filt = null; }
+  }
+  function setMuffle(stage, smooth) {
+    if (!filt || !G) return; var f = MUFFLE[G.cat][stage];
+    try { filt.frequency.cancelScheduledValues(ac.currentTime); if (smooth) filt.frequency.setTargetAtTime(f, ac.currentTime, 0.25); else filt.frequency.value = f; } catch (e) {}
+  }
   var G = null, stopTimer = 0, tickTimer = 0;
 
   function $(s, r) { return (r || document).querySelector(s); }
@@ -164,8 +179,8 @@ h1{font-size:34px;line-height:1.05;margin:6px 0 10px;font-weight:800;letter-spac
     });
     app.appendChild(cats);
     var r = el('div', 'rules');
-    LEVELS.forEach(function (sec, i) { var d = el('div'); d.appendChild(el('span', '', i === 0 ? 'Right in the first 5 seconds' : 'Still guessing at ' + sec + ' seconds')); d.appendChild(el('b', 'pts', POINTS[i] + ' pts')); r.appendChild(d); });
-    r.appendChild(el('div', '', '10 songs a game. The clip starts by itself and keeps playing, and the points drop every 5 seconds (up to 15). A wrong answer scores 0.'));
+    LEVELS.forEach(function (sec, i) { var d = el('div'); d.appendChild(el('span', '', i === 0 ? 'Right in the first ' + sec + ' seconds' : 'Still guessing at ' + sec + ' seconds')); d.appendChild(el('b', 'pts', POINTS[i] + ' pts')); r.appendChild(d); });
+    r.appendChild(el('div', '', '10 songs a game. The clip starts by itself from a random spot in the song (not the first line), sounds muffled at first and gets clearer, while the points drop. A wrong answer scores 0.'));
     app.appendChild(r);
   }
   function loading(text) { app.textContent = ''; var m = el('div', 'msg'); m.appendChild(el('div', 'spinner')); m.appendChild(el('div', '', text)); app.appendChild(m); }
@@ -178,6 +193,7 @@ h1{font-size:34px;line-height:1.05;margin:6px 0 10px;font-weight:800;letter-spac
     loadPool(cat).then(function (pool) {
       var rounds = buildRounds(pool);
       if (rounds.length < 5) { fail('Could not load enough songs right now. Check your connection and try again.'); return; }
+      setupAudio();
       G = { cat: cat, rounds: rounds, i: 0, score: 0, results: [], level: -1, answered: false };
       round();
     });
@@ -191,7 +207,7 @@ h1{font-size:34px;line-height:1.05;margin:6px 0 10px;font-weight:800;letter-spac
     var p = el('div', 'player');
     p.appendChild(el('div', 'disc'));
     var meter = el('div', 'meter'); meter.appendChild(el('i')); p.appendChild(meter);
-    var ticks = el('div', 'ticks'); [0, 5, 10, 15].forEach(function (s) { var t = el('span', '', s + 's'); t.style.left = (s / 15 * 100) + '%'; ticks.appendChild(t); }); p.appendChild(ticks);
+    var ticks = el('div', 'ticks'); [0, LEVELS[0], LEVELS[1], LEVELS[2]].forEach(function (s) { var t = el('span', '', s + 's'); t.style.left = (s / MAXS * 100) + '%'; ticks.appendChild(t); }); p.appendChild(ticks);
     var lis = el('div', 'listen');
     LEVELS.forEach(function (sec, i) { var b = el('div', 'lb'); b.setAttribute('data-stage', String(i)); b.appendChild(el('b', '', 'Up to ' + sec + 's')); b.appendChild(el('small', '', POINTS[i] + ' pts')); lis.appendChild(b); });
     p.appendChild(lis);
@@ -204,11 +220,18 @@ h1{font-size:34px;line-height:1.05;margin:6px 0 10px;font-weight:800;letter-spac
     app.appendChild(el('div', 'hint', 'The song plays by itself. The longer you wait, the fewer points: 100, then 60, then 30.'));
     var row = el('div', 'row'); var sk = el('button', 'btn ghost', 'Skip this song'); sk.type = 'button'; sk.setAttribute('data-act', 'skip'); row.appendChild(sk); app.appendChild(row);
     G.t0 = 0; G.live = false;
+    // start somewhere inside the 30 s preview, away from its opening (the preview usually opens on the chorus)
+    G.off = 5 + Math.random() * 9; G.lastLv = -1; setMuffle(0, false);
+    var blocked = function () { var w = $('.worth'); if (w) w.textContent = 'Your browser blocked the sound. Tap the button to start.'; var b = $('[data-act="replay"]'); if (b) { b.style.display = ''; b.textContent = '▶ Start the clip'; b.setAttribute('data-act', 'begin'); } };
+    var go = function () {
+      audio.removeEventListener('loadedmetadata', go);
+      try { var dur = audio.duration || 30; audio.currentTime = Math.max(0, Math.min(G.off, dur - MAXS - 1)); } catch (e) {}
+      var pr = audio.play(); if (pr && pr.catch) pr.catch(blocked);
+    };
+    audio.addEventListener('loadedmetadata', go);
     audio.src = R.song.url; audio.load();
-    var pr = audio.play();
-    if (pr && pr.catch) pr.catch(function () { var w = $('.worth'); if (w) w.textContent = 'Your browser blocked the sound. Tap the button to start.'; var b = $('[data-act="replay"]'); if (b) { b.style.display = ''; b.textContent = '▶ Start the clip'; b.setAttribute('data-act', 'begin'); } });
   }
-  // The clip starts by itself: points are 100 for the first 5 s, 60 up to 10 s, 30 up to 15 s, then it stops (a wrong or late answer still scores per the stage).
+  // The clip starts by itself: 100 pts in the first 3 s, 60 up to 6 s, 30 up to 10 s, then it stops. It starts mid-song and is muffled at first.
   function lvlNow() { if (!G.t0) return 0; var s = (Date.now() - G.t0) / 1000; return s < LEVELS[0] ? 0 : s < LEVELS[1] ? 1 : 2; }
   function paintStage() {
     var lv = G.ended ? 2 : lvlNow();
@@ -225,17 +248,19 @@ h1{font-size:34px;line-height:1.05;margin:6px 0 10px;font-weight:800;letter-spac
     paintStage();
     var fill = $('.meter i');
     tickTimer = setInterval(function () {
-      var s = (Date.now() - G.t0) / 1000; fill.style.width = Math.min(100, s / 15 * 100) + '%'; paintStage();
+      var s = (Date.now() - G.t0) / 1000; fill.style.width = Math.min(100, s / MAXS * 100) + '%'; paintStage();
+      var lv = lvlNow(); if (lv !== G.lastLv) { G.lastLv = lv; setMuffle(lv, lv > 0); }
       if (s >= LEVELS[2]) { G.ended = true; G.live = false; clearInterval(tickTimer); try { audio.pause(); } catch (e) {} if (d) d.classList.remove('spin'); paintStage(); var r2 = $('[data-act="replay"]'); if (r2) { r2.style.display = ''; r2.textContent = '↻ Replay the clip (still 30 pts)'; } }
     }, 80);
   }
   function replay() {
     if (!G || G.answered) return;
     stop(); G.live = false; G.ended = true;
-    try { audio.currentTime = 0; } catch (e) {}
+    try { audio.currentTime = Math.max(0, Math.min(G.off, (audio.duration || 30) - MAXS - 1)); } catch (e) {}
+    setMuffle(2, false);
     audio.play().catch(function () {});
     var d = $('.disc'); if (d) d.classList.add('spin');
-    stopTimer = setTimeout(stop, LEVELS[2] * 1000);
+    stopTimer = setTimeout(stop, MAXS * 1000);
   }
   function answer(i) {
     if (!G || G.answered || !G.t0) return;
@@ -282,7 +307,7 @@ h1{font-size:34px;line-height:1.05;margin:6px 0 10px;font-weight:800;letter-spac
   // ---------- events (delegated, nothing from outside goes into HTML)
   document.addEventListener('click', function (e) {
     var t = e.target.closest('button'); if (!t) return;
-    if (t.hasAttribute('data-cat')) { start(t.getAttribute('data-cat')); return; }
+    if (t.hasAttribute('data-cat')) { setupAudio(); start(t.getAttribute('data-cat')); return; }
     if (t.hasAttribute('data-opt')) { answer(Number(t.getAttribute('data-opt'))); return; }
     var act = t.getAttribute('data-act');
     if (act === 'home') home();
@@ -290,7 +315,7 @@ h1{font-size:34px;line-height:1.05;margin:6px 0 10px;font-weight:800;letter-spac
     else if (act === 'begin') { audio.play().catch(function () {}); }
     else if (act === 'skip') { if (G && !G.answered) { G.answered = true; stop(); G.results[G.i] = 0; reveal(-1, 0); } }
     else if (act === 'next') { if (G.i + 1 >= G.rounds.length) done(); else { G.i++; round(); } }
-    else if (act === 'full') { stop(); try { audio.currentTime = 0; } catch (x) {} audio.play().catch(function () {}); $('.disc').classList.add('spin'); stopTimer = setTimeout(stop, 30000); }
+    else if (act === 'full') { stop(); G.cat && setMuffle(2, false); try { audio.currentTime = 0; } catch (x) {} audio.play().catch(function () {}); $('.disc').classList.add('spin'); stopTimer = setTimeout(stop, 30000); }
     else if (act === 'share') {
       var txt = 'I scored ' + G.score + ' pts in Guess the Song (' + CATS[G.cat].name + ') on WatchVibe. Can you beat me? https://watchvibe.app/song-guess.html';
       if (navigator.share) navigator.share({ text: txt }).catch(function () {});

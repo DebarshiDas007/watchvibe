@@ -847,3 +847,7 @@ Faster front page: "/" and "/index.html" no longer run through the Pages Functio
 ## v197 - 2026-12-02
 - Guess the Song prototype: no listen buttons any more. The clip starts by itself; a correct answer is worth 100 pts in the first 5 s, 60 up to 10 s, 30 up to 15 s, then the clip stops (replay button, still 30 pts). Cache v197.
 
+
+## v198 - 2026-12-02
+- Guess the Song harder: clips 3/6/10 s (100/60/30 pts), start at a random spot 5-14 s into the 30 s preview (not the opening hook), muffled low-pass filter that opens per stage (Bollywood 450/1100 Hz, Hollywood 1100/2800 Hz). Needs crossOrigin audio (Apple sends CORS *). Cache v198.
+
