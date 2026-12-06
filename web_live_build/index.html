@@ -6479,6 +6479,7 @@ function posterCard(item, opts) {
       const wasOpenSame = !modalEl.classList.contains('hidden') && window.__actorOpen === actor.id;
       const scEl = modalEl.firstElementChild; const keepTop = wasOpenSame ? scEl.scrollTop : 0;
       document.getElementById('actorModalContent').innerHTML = html;
+      if (modalEl.classList.contains('hidden')) { if (OV.swap === 'person') ovSwap('detail', 'person'); else ovPush('person'); }
       modalEl.classList.remove('hidden');
       scEl.scrollTop = keepTop;
       window.__actorOpen = actor.id;
@@ -6543,12 +6544,42 @@ function posterCard(item, opts) {
       const m = cut.match(/^[\s\S]*[.!?”"](?=\s)/);
       return m && m[0].length > 350 ? m[0] : cut.replace(/\s+\S*$/, '') + '…';
     }
+    // ---- Back button: a film window, a person window and every page change get a history entry, so the phone's Back button
+    // and the browser's Back close the window or return to the previous page (instead of leaving the site).
+    const OV = { stack: [], silent: 0, q: [], swap: null };
+    function ovRun() { OV.silent = 0; const q = OV.q; OV.q = []; q.forEach(f => { try { f(); } catch (e) {} }); }
+    function ovHist(fn) { if (OV.silent) OV.q.push(fn); else try { fn(); } catch (e) {} }   // a pending Back finishes before a new entry is added
+    function ovPush(k) { OV.stack.push(k); ovHist(() => history.pushState({ wvov: k }, '', location.href)); }
+    function ovSwap(from, to) {                                  // one window replaces another: same history entry
+      const i = OV.stack.lastIndexOf(from);
+      if (i < 0) { ovPush(to); return; }
+      OV.stack[i] = to; try { history.replaceState({ wvov: to }, '', location.href); } catch (e) {}
+    }
+    function ovDrop(k) {                                         // the window was closed from the screen: remove its entry
+      const i = OV.stack.lastIndexOf(k); if (i < 0) return;
+      OV.stack.splice(i, 1);
+      if (history.state && history.state.wvov === k) { OV.silent++; history.back(); setTimeout(() => { if (OV.silent) ovRun(); }, 700); }
+    }
+    window.addEventListener('popstate', e => {
+      if (OV.silent) { ovRun(); return; }
+      const k = OV.stack.pop();
+      if (k === 'detail') { closeDetails(true); return; }
+      if (k === 'person') { closeActorProfile(true); return; }
+      const st = e.state;
+      if (st && st.wvov) return;                                  // an entry of a window that is already closed: nothing to do
+      const t = st && st.wvt ? st.wvt : 'discover';
+      if (t !== activeTab) switchTab(t, true);
+    });
+
     // A person's window opened from a title page goes back to that title page when closed (not to the home page).
-    function closeActorProfile() {
+    function closeActorProfile(silent) {
       const am = document.getElementById('actorModal'); if (!am) return;
       const wasOpen = !am.classList.contains('hidden'), back = window.__personBack; window.__personBack = null;
       am.classList.add('hidden');
-      if (wasOpen && back) openDetails(back);
+      if (wasOpen && back) {
+        if (silent !== true) { ovSwap('person', 'detail'); OV.swap = 'detail'; }
+        openDetails(back); OV.swap = null;
+      } else if (wasOpen && silent !== true) ovDrop('person');
     }
 
     // ---- credits are links: a cast or director name on a title page opens that person's filmography
@@ -6579,9 +6610,11 @@ function posterCard(item, opts) {
       }
       const dm = document.getElementById('detailModal'), mc = document.getElementById('modalContent');
       const from = dm && !dm.classList.contains('hidden') && mc ? mc.dataset.itemId : '';   // the title page this link was on
-      closeDetails();
+      closeDetails(true);
       currentActorVibeFilter = null;
+      OV.swap = from ? 'person' : null;      // the person window takes over the title page's history entry
       openActorProfile(actor.id);
+      OV.swap = null;
       window.__personBack = from || null;
     }
     document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-person]'); if (b) { e.preventDefault(); openPerson(b.dataset.person, b.dataset.role); } });
@@ -6635,6 +6668,7 @@ window.DYNAMIC_ACTORS = window.DYNAMIC_ACTORS || {};
 
       clearTimeout(window.__dmLeaveT); modal.classList.remove('dm-leave');   // opening while the exit is still playing cancels it
       const wasHidden = modal.classList.contains('hidden');
+      if (wasHidden) { if (OV.swap === 'detail') OV.swap = null; else ovPush('detail'); }
       modal.classList.remove('hidden');
       if (wasHidden) playDetailsEnter(modal);
       heroSetPause('modal', true);
@@ -7329,10 +7363,11 @@ window.DYNAMIC_ACTORS = window.DYNAMIC_ACTORS || {};
       startTrailerPreview(item);
     }
 
-    function closeDetails() {
+    function closeDetails(silent) {
       stopTrailerPreview();
       heroSetPause('modal', false);
       const m = document.getElementById('detailModal');
+      if (m && silent !== true && !m.classList.contains('hidden')) ovDrop('detail');
       if (m) {
         clearTimeout(window.__dmLeaveT);
         if (!m.classList.contains('hidden') && !wvCalm()) {   // a short exit, quicker than the entrance
@@ -8718,8 +8753,9 @@ window.DYNAMIC_ACTORS = window.DYNAMIC_ACTORS || {};
     const HOME = { node: null, t: 0, key: '', pool: null, reuse: false };
     function homeCacheable() { return !window.homeRow && selectedTopCategory === 'all' && selectedTopVibe === 'all' && !selectedTopLanguage && !activeMood && !aiVibeQuery && !(aiMoods && aiMoods.length) && !aiMaxRuntime; }
     function homeKey() { return [selectedCountry, FEAT.day, FEAT.state, mediaDatabase.length, (userWatchlistIds || []).length, typeof dcProgressKey === 'function' ? dcProgressKey() : '-', typeof dcStreakNow === 'function' ? dcStreakNow() : 0].join('|'); }
-    function switchTab(tab) {
+    function switchTab(tab, fromHistory) {
       if (!gnGuard()) return;
+      if (tab !== activeTab && fromHistory !== true) ovHist(() => history.pushState({ wvt: tab }, '', location.href));   // Back returns to the page we came from
       if (tab !== activeTab) Track.event('view', {}, tab);
       if (activeTab === 'discover' && tab !== 'discover' && homeCacheable() && FEAT.state !== 'loading') {
         const v = document.getElementById('mainViewport');

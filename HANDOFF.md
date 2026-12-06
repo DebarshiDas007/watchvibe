@@ -875,3 +875,7 @@ Faster front page: "/" and "/index.html" no longer run through the Pages Functio
 
 ## v206 - 2026-12-07
 - Person window: the profile photo is square (was a circle), to match the site. Cache v206.
+
+## v207 - 2026-12-07
+- Back button: the film window, the person window and every page change now have a history entry (OV helpers next to closeActorProfile; switchTab(tab, fromHistory)). Phone/browser Back closes the window or returns to the previous page instead of leaving the site; person window <-> title page swap one entry; closing by X drops the entry so Back does not reopen it. Game night rooms are deliberately not included (Back there would drop a player out of a live room).
+- Full UI check: product sweep problems [] at 375/768/1440 (local dist with real CSP); overlap scan of Home, Search, Taste Match, Watchlist, Profile, Daily, Upcoming, title window, person window, Game night found no overlapping text or pictures and no sideways scroll; navigation tests (tab clicks, open/close, Back after each) pass. Cache v207.
