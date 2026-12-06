@@ -2296,6 +2296,7 @@
         Preview.startAt = Math.max(0, Math.min(Math.round(d * 0.4), Math.floor(d - PREVIEW_SECONDS - 2)));
         if (Preview.startAt > 5) previewCmd('seekTo', [Preview.startAt, true]);
       }
+      if (info.playerState === 1 && Preview.paused) { Preview.paused = false; setPauseUi(); }
       if (info.playerState === 1) {
         if (!Preview.reported) { Preview.reported = true; const ti = trackTitleInfo(Preview.itemId); Track.event('trailer_play', ti); }
         Preview.playing = true;
@@ -2323,7 +2324,7 @@
     function mountPreviewIframe(startMuted) {
       const slot = pv('slot');
       if (!slot || !Preview.key) return;
-      Preview.seeked = !!Preview.fixedStart; Preview.startAt = Preview.fixedStart || 0; Preview.durChecked = false; Preview.playing = false; Preview.muted = !!startMuted;
+      Preview.seeked = !!Preview.fixedStart; Preview.startAt = Preview.fixedStart || 0; Preview.durChecked = false; Preview.playing = false; Preview.paused = false; Preview.muted = !!startMuted; setPauseUi();
       Preview.fixedSeekTried = false; Preview.playSince = 0;
       slot.style.opacity = '0';
       const params = `${Preview.fixedStart ? 'start=' + Preview.fixedStart + '&' : ''}autoplay=1&controls=0&disablekb=1&fs=0&rel=0&modestbranding=1&playsinline=1&iv_load_policy=3&enablejsapi=1&loop=0&mute=${startMuted ? 1 : 0}&origin=${encodeURIComponent(location.origin)}`;
@@ -2390,7 +2391,7 @@
       if (slot) { slot.innerHTML = ''; slot.style.opacity = '0'; }
       showPreviewControls(Preview.ids !== PV_DEFAULT ? false : !document.getElementById('previewControls')?.classList.contains('hidden'));
       Preview.itemId = null;
-      Preview.iframe = null; Preview.key = null; Preview.keys = null; Preview.keyIdx = 0; Preview.playing = false; Preview.seeked = false;
+      Preview.iframe = null; Preview.key = null; Preview.keys = null; Preview.keyIdx = 0; Preview.playing = false; Preview.paused = false; Preview.seeked = false;
     }
 
     function heroSoundUi() {
@@ -2432,6 +2433,19 @@
       }
       saveMute(Preview.muted);
       setPreviewUi();
+    }
+
+    // Pause or resume the trailer in the title window (the button, or a tap on the picture).
+    function toggleTrailerPause() {
+      if (!Preview.iframe || !Preview.playing && !Preview.paused || Preview.ids !== PV_DEFAULT) return;
+      Preview.paused = !Preview.paused;
+      previewCmd(Preview.paused ? 'pauseVideo' : 'playVideo');
+      setPauseUi();
+    }
+    function setPauseUi() {
+      const b = document.getElementById('previewPauseBtn'); if (!b || Preview.ids !== PV_DEFAULT) return;
+      b.innerHTML = `<i class="fa-solid ${Preview.paused ? 'fa-play' : 'fa-pause'} text-xs"></i>`;
+      b.setAttribute('aria-label', Preview.paused ? 'Play trailer' : 'Pause trailer');
     }
 
     function replayTrailerPreview() {
@@ -6208,7 +6222,7 @@ function posterCard(item, opts) {
       // a short wait only (so tapping quickly through slides stays light); the trailer lookups were done ahead of time
       HERO.tt = setTimeout(() => {
         HERO.tt = 0; HERO.ttIdx = -1; HERO.firstDone = true;
-        if (!HERO.el || HERO.idx !== idx || ['hidden', 'offscreen', 'modal'].some(r => HERO.pause.has(r))) return;
+        if (!HERO.el || HERO.idx !== idx || ['hidden', 'offscreen', 'modal', 'user'].some(r => HERO.pause.has(r))) return;
         const ids = { slot: 'heroSlot' + idx, controls: 'heroControls', mute: 'heroMuteBtn', vol: null, volWrap: null, replay: null };
         startTrailerPreview(item, { ids, muted: !HERO.sound, silent: true, startAt: 16 });
       }, HERO.firstDone ? 150 : 350);
@@ -6221,7 +6235,7 @@ function posterCard(item, opts) {
       const c = document.getElementById('heroControls'); if (c) c.classList.remove('hidden');
       const ids = { slot: 'heroSlot' + HERO.idx, controls: 'heroControls', mute: 'heroMuteBtn', vol: null, volWrap: null, replay: null };
       startTrailerPreview(item, { ids, muted: !HERO.sound, silent: true, startAt: 16, force: true });
-      if (!HERO.pause.has('user')) heroToggle();   // after the start, so the carousel does not restart it
+      HERO.pause.add('trailer'); heroApply();   // hold the slides while the trailer plays; the pause button then pauses the video too
     }
     function heroGo(i, byUser) {
       if (!HERO.el || !HERO.pool.length) return;
@@ -6244,9 +6258,11 @@ function posterCard(item, opts) {
       heroApply();
     }
     function heroToggle() {
-      if (HERO.pause.has('user')) HERO.pause.delete('user'); else HERO.pause.add('user');
+      if (HERO.pause.has('user')) { HERO.pause.delete('user'); HERO.pause.delete('trailer'); } else HERO.pause.add('user');
       const b = document.getElementById('heroPauseBtn'), on = HERO.pause.has('user');
-      if (b) { b.innerHTML = `<i class="fa-solid ${on ? 'fa-play' : 'fa-pause'} text-xs"></i>`; b.setAttribute('aria-label', on ? 'Resume automatic changes' : 'Pause automatic changes'); }
+      if (b) { b.innerHTML = `<i class="fa-solid ${on ? 'fa-play' : 'fa-pause'} text-xs"></i>`; b.setAttribute('aria-label', on ? 'Pause the trailer and the slides: resume' : 'Pause the trailer and the slides'); b.setAttribute('aria-pressed', String(on)); }
+      // the button also stops the video itself (it used to stop only the slide timer, so the trailer kept playing)
+      if (Preview.iframe && Preview.ids !== PV_DEFAULT && Preview.ids.slot === 'heroSlot' + HERO.idx) previewCmd(on ? 'pauseVideo' : 'playVideo');
       heroApply();
     }
     function heroNext() { heroGo(HERO.idx + 1, true); }
@@ -6527,7 +6543,13 @@ function posterCard(item, opts) {
       const m = cut.match(/^[\s\S]*[.!?”"](?=\s)/);
       return m && m[0].length > 350 ? m[0] : cut.replace(/\s+\S*$/, '') + '…';
     }
-    function closeActorProfile() { document.getElementById('actorModal').classList.add('hidden'); }
+    // A person's window opened from a title page goes back to that title page when closed (not to the home page).
+    function closeActorProfile() {
+      const am = document.getElementById('actorModal'); if (!am) return;
+      const wasOpen = !am.classList.contains('hidden'), back = window.__personBack; window.__personBack = null;
+      am.classList.add('hidden');
+      if (wasOpen && back) openDetails(back);
+    }
 
     // ---- credits are links: a cast or director name on a title page opens that person's filmography
     const PERSON_SKIP = /^(Director|Showrunner|Creator \/ Showrunner|Celebrated Director|Unknown)$|Starrer$/i;   // placeholders, never links
@@ -6555,9 +6577,12 @@ function posterCard(item, opts) {
         actor = { id: 'person-' + key, name, role: acted && directed ? 'Actor and director' : directed ? 'Director' : acted ? 'Actor' : (role === 'Director' ? 'Director' : 'Actor'), img: `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=2C2C3A&color=D6502F&size=256&bold=true`, born: '', bio: '', boxOfficeTotal: '', avgRating: rs.length ? (rs.reduce((a, b) => a + b, 0) / rs.length).toFixed(1) : '', vibeBreakdown, filmography: films };
         window.DYNAMIC_ACTORS[actor.id] = actor;
       }
+      const dm = document.getElementById('detailModal'), mc = document.getElementById('modalContent');
+      const from = dm && !dm.classList.contains('hidden') && mc ? mc.dataset.itemId : '';   // the title page this link was on
       closeDetails();
       currentActorVibeFilter = null;
       openActorProfile(actor.id);
+      window.__personBack = from || null;
     }
     document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-person]'); if (b) { e.preventDefault(); openPerson(b.dataset.person, b.dataset.role); } });
 
@@ -7266,12 +7291,13 @@ window.DYNAMIC_ACTORS = window.DYNAMIC_ACTORS || {};
       contentEl.classList.remove('dm-mini'); contentEl.dataset.manual = '';
       clearTimeout(window.__dmMiniTimer); window.__dmMiniTimer = 0;
       contentEl.innerHTML = `
-        <div class="dmx-video relative overflow-hidden bg-[#14141A]">
+        <div class="dmx-video relative overflow-hidden bg-[#14141A]" onclick="if(!event.target.closest('button,input'))toggleTrailerPause()">
           <img src="${esc(item.backdrop)}" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.onerror=null;this.src='${esc(item.poster)}'">
           <div id="previewSlot" data-fit="1" class="absolute inset-0 overflow-hidden opacity-0 transition-opacity duration-700"></div>
           <button type="button" class="dmx-expand" onclick="dmSetMini(false)" aria-label="Expand trailer"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
           <div id="previewControls" class="dmx-ctl absolute bottom-3 right-3 z-[1] flex flex-wrap items-center justify-end gap-2">
             <div id="previewVolumeWrap" class="hidden items-center gap-2 rounded-full bg-black/55 py-1 pl-1 pr-4 ring-1 ring-white/25">
+              <button id="previewPauseBtn" type="button" onclick="toggleTrailerPause()" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white transition hover:bg-white/10" aria-label="Pause trailer"><i class="fa-solid fa-pause text-xs"></i></button>
               <button id="previewMuteBtn" type="button" onclick="toggleTrailerMute()" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white transition hover:bg-white/10" aria-label="Mute trailer"><i class="fa-solid fa-volume-high"></i></button>
               <input id="previewVolume" type="range" min="0" max="100" step="1" value="70" oninput="setTrailerVolume(this.value)" class="h-1 w-24 cursor-pointer accent-white sm:w-32" aria-label="Trailer volume">
             </div>
