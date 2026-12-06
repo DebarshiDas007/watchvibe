@@ -6408,7 +6408,7 @@ function posterCard(item, opts) {
           <div class="relative overflow-hidden px-5 pb-6 pt-8 sm:px-8 sm:pt-10">
             <div class="pointer-events-none absolute inset-0 bg-gradient-to-b from-purple-500/[0.12] via-transparent to-transparent"></div>
             <div class="relative flex flex-col items-center gap-5 text-center sm:flex-row sm:items-end sm:gap-7 sm:text-left">
-              <img src="${esc(actor.img)}" alt="${esc(actor.name)}" class="h-36 w-36 shrink-0 rounded-full object-cover ring-1 ring-white/15 sm:h-40 sm:w-40" onerror="handleActorImageError(this)">
+              <img src="${esc(actor.img)}" alt="${esc(actor.name)}" class="h-36 w-36 shrink-0 object-cover ring-1 ring-white/15 sm:h-40 sm:w-40" style="border-radius:0" onerror="handleActorImageError(this)">
               <div class="min-w-0 flex-1">
                 <div class="text-xs font-medium uppercase tracking-[0.14em] text-purple-300/90">${esc(actor.role || '')}</div>
                 <h2 class="mt-1.5 break-words font-display text-3xl font-medium leading-tight text-white sm:text-4xl">${esc(actor.name)}</h2>

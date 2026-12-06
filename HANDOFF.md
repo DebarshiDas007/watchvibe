@@ -872,3 +872,6 @@ Faster front page: "/" and "/index.html" no longer run through the Pages Functio
 ## v205 - 2026-12-07
 - Home banner: the pause button now pauses the trailer video itself as well as the slide timer (it only stopped the slides before); pressing again resumes both. While paused, new slides do not auto-start a trailer. "Play trailer" holds the slides under a separate reason so the pause button still pauses the video.
 - Person window (cast/director link on a title page): closing it with the X (or Esc) reopens the title page it came from (window.__personBack), not the home page. Opened from elsewhere (search, stars), it just closes. The title-window trailer (where the home "Play trailer" plays) now has a visible Pause/Play button in its control pill and pauses/resumes when the picture is tapped (toggleTrailerPause). Cache v205.
+
+## v206 - 2026-12-07
+- Person window: the profile photo is square (was a circle), to match the site. Cache v206.
